@@ -1062,7 +1062,7 @@ export default function PremiumRecords({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold text-white">Money</h2>
+        <h2 className="text-2xl font-semibold text-white">Finances</h2>
       </div>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">

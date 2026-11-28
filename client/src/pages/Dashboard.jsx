@@ -57,7 +57,7 @@ const herdViews = [
   { key: "general", label: "Farm Overview" },
   { key: "animals", label: "Animals" },
   { key: "feed", label: "Feed" },
-  { key: "herd-finance", label: "Money" },
+  { key: "herd-finance", label: "Finances" },
   { key: "bulk-entry", label: "Bulk Entry" },
   { key: "inventory", label: "Inventory" },
 ];
@@ -67,7 +67,7 @@ const animalRecordTabs = [
   { key: "health", label: "Health" },
   { key: "vet", label: "Vet" },
   { key: "reproduction", label: "Reproduction" },
-  { key: "finance", label: "Money" },
+  { key: "finance", label: "Finances" },
 ];
 
 function withQuery(path, params) {
@@ -944,7 +944,7 @@ export default function Dashboard() {
       key: "health",
       target: "records-area",
       title: "Open a real record tab",
-      body: "Once an animal is selected, the record tabs become the main workflow: general info, weight, health, vet visits, reproduction, and money.",
+      body: "Once an animal is selected, the record tabs become the main workflow: general info, weight, health, vet visits, reproduction, and finances.",
       action: "BarnBuddy will open the Health tab because it is one of the most common first records.",
       actionLabel: "Open Health tab",
       completionText: "Health is open. This is where treatments and notes can live.",
