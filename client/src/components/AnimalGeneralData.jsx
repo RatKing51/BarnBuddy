@@ -107,26 +107,12 @@ function AnimalGeneralDataSkeleton() {
   );
 }
 
-const animalImageCache = new Map();
-const animalsWithRemovedImages = new Set();
-const MAX_CACHED_ANIMAL_IMAGES = 20;
-
 function normalizeLifecycleStatus(value) {
   return ["active", "deceased", "archived"].includes(value) ? value : "active";
 }
 
 function isInactiveLifecycleStatus(value) {
   return ["deceased", "archived"].includes(value);
-}
-
-function cacheAnimalImage(animalId, blob) {
-  animalImageCache.delete(animalId);
-  animalImageCache.set(animalId, blob);
-
-  while (animalImageCache.size > MAX_CACHED_ANIMAL_IMAGES) {
-    const oldestAnimalId = animalImageCache.keys().next().value;
-    animalImageCache.delete(oldestAnimalId);
-  }
 }
 
 export default function AnimalGeneralData({
@@ -187,6 +173,7 @@ export default function AnimalGeneralData({
   const hydratedAnimalIdRef = useRef(null);
   const currentAnimalIdRef = useRef(null);
   const optimisticImageUrlRef = useRef("");
+  const currentImage = useRef(null);
   const { authFetch } = useAuth();
   const { preferences } = usePreferences();
   const selectedAnimalRecordId = animal?.id;
@@ -259,12 +246,7 @@ export default function AnimalGeneralData({
     };
     lastSavedAnimalData.current = savedAnimalData;
     lastSavedAnimalSignature.current = JSON.stringify(savedAnimalData);
-    setImageUrl(
-      !animalsWithRemovedImages.has(animal.id) &&
-        (animal.has_image || animalImageCache.has(animal.id))
-        ? "stored"
-        : ""
-    );
+    setImageUrl(animal.has_image ? "stored" : "");
   }, [animal]);
 
   useEffect(() => () => {
@@ -293,7 +275,7 @@ export default function AnimalGeneralData({
       }
 
       try {
-        const cachedBlob = animalImageCache.get(animal.id);
+        const cachedBlob = currentImage.current?.animalId === animal.id && currentImage.current.blob;
         if (cachedBlob) {
           objectUrl = URL.createObjectURL(cachedBlob);
           setImageBlobUrl(objectUrl);
@@ -327,7 +309,8 @@ export default function AnimalGeneralData({
         }
 
         const blob = await response.blob();
-        cacheAnimalImage(animal.id, blob);
+        if (abortController.signal.aborted) return;
+        currentImage.current = { animalId: animal.id, blob };
         objectUrl = URL.createObjectURL(blob);
         setImageBlobUrl(objectUrl);
         if (optimisticImageUrlRef.current) {
@@ -477,11 +460,8 @@ export default function AnimalGeneralData({
     loadUpcomingVetVisits();
   }, [selectedAnimalRecordId]);
 
-  // Save Animal to DB
-  async function saveAnimal(updatedData = {}) {
-    if (!animal) return;
-
-    const payload = {
+  function animalPayload(updatedData) {
+    return {
       herd_id: herdId === "unassigned" ? null : herdId,
       name,
       species,
@@ -497,6 +477,11 @@ export default function AnimalGeneralData({
       deceased_notes: status === "deceased" ? deceasedNotes || null : null,
       ...updatedData,
     };
+  }
+
+  async function saveAnimal(updatedData = {}) {
+    if (!animal) return;
+    const payload = animalPayload(updatedData);
     const signature = JSON.stringify(payload);
 
     if (signature === lastSavedAnimalSignature.current) return;
@@ -645,9 +630,9 @@ export default function AnimalGeneralData({
       setImageBlobUrl(previewUrl);
 
       await uploadAnimalImage(uploadAnimalId, file);
-      animalsWithRemovedImages.delete(uploadAnimalId);
-      cacheAnimalImage(uploadAnimalId, file);
       if (currentAnimalIdRef.current === uploadAnimalId) {
+        currentImage.current = { animalId: uploadAnimalId, blob: file };
+        setSelectedAnimal(current => current?.id === uploadAnimalId ? { ...current, has_image: true } : current);
         setImageUrl("stored");
         setImageRefreshKey((current) => current + 1);
       }
@@ -680,8 +665,8 @@ export default function AnimalGeneralData({
     try {
       setIsRemovingImage(true);
       await removeAnimalImage(animal.id);
-      animalImageCache.delete(animal.id);
-      animalsWithRemovedImages.add(animal.id);
+      currentImage.current = null;
+      setSelectedAnimal(current => current?.id === animal.id ? { ...current, has_image: false } : current);
       setImageUrl("");
       setImageBlobUrl((current) => {
         if (current) URL.revokeObjectURL(current);
@@ -818,7 +803,8 @@ export default function AnimalGeneralData({
   const today = new Date().toLocaleDateString("sv-SE");
 
   return (
-    <>
+    <div className="contents" data-account-draft={Boolean(imageToCrop || isUploadingImage || isRemovingImage ||
+      isDeletingAnimal || saveStatus === "saving" || JSON.stringify(animalPayload()) !== lastSavedAnimalSignature.current)}>
       <div className="bb-mobile-section bb-mobile-only">
         <div className="bb-mobile-identity">
           {hasAnimalImage ? <img src={imageBlobUrl} alt="" /> : <span className="bb-mobile-row-icon"><MobileIcon name="tag" /></span>}
@@ -1229,6 +1215,6 @@ export default function AnimalGeneralData({
         </div>
       </div>
       </div>
-    </>
+    </div>
   );
 }

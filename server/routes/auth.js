@@ -1,5 +1,6 @@
 const express = require("express");
-const { clerkClient } = require("@clerk/express");
+const { clerkClient, getAuth } = require("@clerk/express");
+const { getAccountRevision } = require("../services/userActivity");
 const authMiddleware = require("../middleware/authMiddleware");
 const { deleteUserDataByUserId } = require("../services/deleteUserData");
 const { getUserPreferences, updateUserPreferences } = require("../services/userPreferences");
@@ -61,13 +62,20 @@ router.post("/login", (req, res) => {
 })
 
 router.get("/me", authMiddleware, async (req, res) => {
+    const accountRevision = await getAccountRevision(req.user.clerkUserId, req);
     const preferences = await getUserPreferences(req.user.id);
 
     res.json({
         message: 'You are auth',
-        user: req.user,
+        user: { ...req.user, accountRevision },
         preferences,
     });
+});
+
+router.get("/account-revision", async (req, res) => {
+    const { userId } = getAuth(req);
+    if (!userId) return res.sendStatus(401);
+    res.set("Cache-Control", "no-store").json({ revision: await getAccountRevision(userId, req) });
 });
 
 router.patch("/onboarding", authMiddleware, async (req, res) => {

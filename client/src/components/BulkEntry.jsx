@@ -153,7 +153,7 @@ export default function BulkEntry({
     "mt-1 w-full rounded-lg border border-gray-600 bg-gray-700 px-3 py-2.5 text-sm text-white outline-none focus:border-blue-400";
 
   return (
-    <div className="space-y-3 sm:space-y-5">
+    <div className="space-y-3 sm:space-y-5" data-bulk-selection={selectedIds.length > 0 || undefined}>
       <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
         <section className="rounded-2xl border border-gray-700 bg-gray-800 p-3 sm:p-4">
           <div className="flex items-center justify-between gap-3">

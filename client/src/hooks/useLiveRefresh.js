@@ -35,12 +35,14 @@ export function useLiveRefresh(
     const timer = window.setInterval(runRefresh, Math.max(5_000, intervalMs));
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", runRefresh);
+    window.addEventListener("online", runRefresh);
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", runRefresh);
+      window.removeEventListener("online", runRefresh);
     };
   }, [enabled, intervalMs]);
 }

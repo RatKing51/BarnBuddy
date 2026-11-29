@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation }  from "react-router";
 import { useAuth as useClerkAuth } from "@clerk/react";
 import { useAuth as useBarnBuddyAuth } from "../context/AuthContext";
 import { LoadingSpinner } from "../components/LoadingSpinner";
+import AccountUpdates from "../components/AccountUpdates";
 
 function getInvitationAuthDestination(location) {
     const params = new URLSearchParams(location.search);
@@ -76,5 +77,8 @@ export default function PrivateRoute() {
         );
     }
 
-    return <Outlet />;
+    if (isOnboardingRoute || ["/settings/import-assistant", "/admin", "/advisor"].includes(location.pathname.replace(/\/$/, ""))) {
+        return <Outlet />;
+    }
+    return <AccountUpdates key={backendUser?.id} initialRevision={backendUser?.accountRevision} />;
 }

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "barnbuddy-v2";
+const CACHE_VERSION = "barnbuddy-v3";
 const APP_SHELL_CACHE = `${CACHE_VERSION}-app-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 

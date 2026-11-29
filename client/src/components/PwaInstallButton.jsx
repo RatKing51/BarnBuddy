@@ -31,6 +31,7 @@ export default function PwaInstallButton() {
 
     function handleBeforeInstallPrompt(event) {
       event.preventDefault()
+      setShowInstallHelp(false)
       setInstallPrompt(event)
     }
 
@@ -64,9 +65,14 @@ export default function PwaInstallButton() {
       return
     }
 
-    installPrompt.prompt()
-    await installPrompt.userChoice
     setInstallPrompt(null)
+    try {
+      await installPrompt.prompt()
+      await installPrompt.userChoice
+      setShowInstallHelp(false)
+    } catch {
+      setShowInstallHelp(true)
+    }
   }
 
   return (
@@ -78,7 +84,8 @@ export default function PwaInstallButton() {
         aria-controls={!installPrompt ? 'pwa-install-help' : undefined}
         className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-emerald-400 px-5 py-3 text-center text-base font-semibold text-[#07111f] shadow-md shadow-black/20 transition-colors hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:ring-offset-2 focus:ring-offset-[#101D42] sm:w-auto"
       >
-        Install BarnBuddy on your phone
+        <img src="/apple-touch-icon.png" alt="" width="28" height="28" className="me-2 rounded-md" />
+        Install BarnBuddy
       </button>
 
       {showInstallHelp && (

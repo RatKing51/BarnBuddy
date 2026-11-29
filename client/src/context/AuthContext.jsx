@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useAuth as useClerkAuth, useUser } from "@clerk/react";
-import { setAuthTokenGetter } from "../api/axios";
+import { accountClientId, setAuthTokenGetter } from "../api/axios";
 import { API_URL, CLERK_PREMIUM_FEATURE_SLUG, CLERK_PREMIUM_PLAN_ID, CLERK_PREMIUM_PLAN_SLUG } from "../config/env";
 import { getSubscriptionFromClerk } from "../config/subscription";
 
@@ -28,6 +28,7 @@ export function AuthProvider({ children }) {
             token = await getToken({ skipCache: true });
         }
         const headers = new Headers(options.headers || {});
+        headers.set("X-BarnBuddy-Client", accountClientId);
 
         if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
             headers.set("Content-Type", "application/json");

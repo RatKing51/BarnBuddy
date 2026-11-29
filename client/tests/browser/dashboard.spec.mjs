@@ -570,9 +570,16 @@ test('free access, theme preferences, onboarding, and adding an animal', async (
     await expect(page.getByRole('heading', { name: 'Basic Info' })).toBeVisible();
     if (phoneWidth(page)) {
       const longName = 'Juniper Ridge Reserve Grand Champion';
+      const secondTab = await context.newPage();
+      await secondTab.goto('/dashboard/animals');
+      const directoryRows = secondTab.locator('.bb-directory-row');
+      await expect(directoryRows).toHaveCount(1);
       await page.getByPlaceholder('Animal name').fill(longName);
       await page.getByPlaceholder('Animal name').press('Tab');
       await expect(headings(page)).toHaveText(longName);
+      await secondTab.bringToFront();
+      await expect(directoryRows).toContainText(longName, { timeout: 20_000 });
+      await secondTab.close();
       await checkPageWidth(page);
       await headings(page).scrollIntoViewIfNeeded();
       await expect(headings(page)).toBeInViewport({ ratio: 1 });
@@ -678,7 +685,15 @@ test('mobile redesign uses signed-in herd data and saves weigh-ins', async ({ pa
     const menu = page.getByRole('dialog', { name: 'Quick log' });
     await expect(menu).toBeVisible();
     await screen(theme, 'quick-add');
-    await page.keyboard.press('Escape');
+    if (theme === 'dark') {
+      const grip = await menu.locator('.bb-mobile-sheet-grip').boundingBox();
+      const x = grip.x + grip.width / 2;
+      const y = grip.y + grip.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + 80, { steps: 5 });
+      await page.mouse.up();
+    } else await page.keyboard.press('Escape');
     await expect(add).toBeFocused();
     await add.click();
     await menu.getByRole('button', { name: /Weight/ }).click();

@@ -53,6 +53,7 @@ export function MobileRow({ to, routeState, onClick, pressed, icon, title, subti
 
 export function MobileSheet({ title, onClose, children, footer, parentTitle, busy = false }) {
   const dialogRef = useRef(null);
+  const drag = useRef(null);
   const titleId = useId();
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -64,9 +65,33 @@ export function MobileSheet({ title, onClose, children, footer, parentTitle, bus
     };
   }, []);
 
+  function startDrag(event) {
+    if (busy || !event.isPrimary || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, y: event.clientY, x: event.clientX };
+  }
+
+  function moveDrag(event) {
+    if (drag.current?.id !== event.pointerId) return;
+    const distance = Math.max(0, event.clientY - drag.current.y);
+    dialogRef.current.style.translate = `0 ${distance}px`;
+  }
+
+  function finishDrag(event) {
+    if (drag.current?.id !== event.pointerId) return;
+    const distance = event.clientY - drag.current.y;
+    const horizontal = Math.abs(event.clientX - drag.current.x);
+    drag.current = null;
+    dialogRef.current.style.removeProperty("translate");
+    if (!busy && event.type === "pointerup" && distance >= 56 && distance > horizontal) onClose();
+  }
+
   return (
     <dialog className="bb-mobile-sheet" data-full={parentTitle ? true : undefined} ref={dialogRef} aria-labelledby={titleId}
       onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+      {!parentTitle && <div className="bb-mobile-sheet-grip" aria-hidden="true"
+        onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag}
+        onPointerCancel={finishDrag} onLostPointerCapture={finishDrag} />}
       {parentTitle && (
         <div className="bb-mobile-sheet-parent">
           <button type="button" className="bb-mobile-icon-button" aria-label={`Back to ${parentTitle.toLowerCase()}`}

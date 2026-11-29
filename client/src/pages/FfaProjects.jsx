@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useOutletContext } from "react-router";
 import { toast } from "react-toastify";
 import { getAnimalsForUser } from "../api/animal";
 import {
@@ -798,6 +798,7 @@ function PrintReport({ details }) {
 }
 
 export default function FfaProjects() {
+  const accountRefresh = useOutletContext();
   const navigate = useNavigate();
   const [projects, setProjects] = useState([]);
   const [animals, setAnimals] = useState([]);
@@ -830,14 +831,14 @@ export default function FfaProjects() {
         const animalList = responseList(animalResponse.data, "animals");
         setProjects(projectList);
         setAnimals(animalList);
-        setSelectedId(projectList[0]?.id || null);
+        setSelectedId(current => projectList.some(project => project.id === current) ? current : projectList[0]?.id || null);
       } catch (error) {
         if (!cancelled) toast.error(apiError(error, "Could not load FFA Project Mode."));
       } finally { if (!cancelled) setLoading(false); }
     }
     load();
     return () => { cancelled = true; };
-  }, []);
+  }, [accountRefresh]);
 
   useEffect(() => {
     if (!selectedId) { setDetails(null); return undefined; }
@@ -848,7 +849,7 @@ export default function FfaProjects() {
       .catch((error) => { if (!cancelled) toast.error(apiError(error, "Could not load that project.")); })
       .finally(() => { if (!cancelled) setLoadingDetails(false); });
     return () => { cancelled = true; };
-  }, [selectedId]);
+  }, [selectedId, accountRefresh]);
 
   async function changed(nextDetails) {
     setDetails((current) => ({

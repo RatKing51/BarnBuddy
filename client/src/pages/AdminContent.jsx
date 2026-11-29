@@ -924,7 +924,9 @@ export default function AdminContent() {
       })
       const appleTouchIcon = document.querySelector('link[rel="apple-touch-icon"]')
       if (appleTouchIcon) {
-        appleTouchIcon.href = `${API_BASE_URL}/site-content/branding/apple-touch-icon?t=${brandingRefreshKey}`
+        const useDefaultIcon = !data.branding?.appleTouchIcon || data.branding.appleTouchIcon === defaultSiteContent.branding.appleTouchIcon
+        appleTouchIcon.href = useDefaultIcon ? '/apple-touch-icon.png' : `${API_BASE_URL}/site-content/branding/apple-touch-icon?t=${brandingRefreshKey}`
+        appleTouchIcon.sizes.value = useDefaultIcon ? '180x180' : '192x192'
       }
       toast.success('Website content saved.')
       await loadAdminActivity()

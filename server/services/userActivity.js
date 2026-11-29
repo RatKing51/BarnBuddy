@@ -56,6 +56,8 @@ function ensureUserActivitySchema() {
 
     CREATE INDEX IF NOT EXISTS user_activity_log_user_id_idx
       ON user_activity_log (user_id);
+    CREATE INDEX IF NOT EXISTS user_activity_log_user_revision_idx
+      ON user_activity_log (user_id, id DESC);
   `);
 }
 
@@ -84,8 +86,27 @@ function detailsForRequest(req, statusCode) {
   if (req.params && Object.keys(req.params).length) {
     details.params = req.params;
   }
+  const clientId = readActivityClient(req);
+  if (clientId) details.clientId = clientId;
 
   return details;
+}
+
+function readActivityClient(req) {
+  const value = req.headers?.["x-barnbuddy-client"];
+  return typeof value === "string" && /^[a-f0-9]{32}$/.test(value) ? value : "";
+}
+
+async function getAccountRevision(clerkUserId, req) {
+  const result = await pool.query(
+    `SELECT log.id
+     FROM user_activity_log log
+     WHERE log.user_id = (SELECT id FROM users WHERE clerk_user_id = $1)
+       AND log.details->>'clientId' IS DISTINCT FROM $2
+     ORDER BY log.id DESC LIMIT 1`,
+    [clerkUserId, readActivityClient(req)]
+  );
+  return result.rows[0]?.id ?? 0;
 }
 
 function shouldLogRequest(req, statusCode) {
@@ -198,6 +219,7 @@ async function getUserActivityUsers({ limit = 200 } = {}) {
 }
 
 module.exports = {
+  getAccountRevision,
   attachActivityLogger,
   ensureUserActivitySchema,
   getUserActivity,

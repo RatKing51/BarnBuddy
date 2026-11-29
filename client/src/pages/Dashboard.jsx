@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useEffectEvent } from "react";
 import AnimalGeneralData from "../components/AnimalGeneralData";
 import BulkEntry from "../components/BulkEntry";
 import DashboardOverview from "../components/DashboardOverview";
@@ -14,7 +14,7 @@ import WeightRecords from "../components/WeightRecords";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import PremiumExpiryBadge from "../components/PremiumExpiryBadge";
 import { MobileCare, MobileIcon, MobileNav, MobileRow, MobileSheet, QuickAdd } from "../components/MobileDashboard";
-import { Link, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useNavigationType, useOutletContext, useParams } from "react-router";
 import {
   createAnimal,
   getAnimalByID,
@@ -38,6 +38,7 @@ import { getAnimalDisplayName } from "../utils/animalLabel";
 import { getAnimalIdentifiers } from "../utils/animalCare";
 import { getOnboardingDefaultSpecies } from "../config/onboardingSpecies";
 import { getMyFfaChapter } from "../api/ffaChapters";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 
 const getAnimalCareSignature = (items) =>
   items
@@ -265,6 +266,8 @@ function DashboardGreeting({ as: Heading, firstName }) {
 }
 
 export default function Dashboard() {
+  const accountRefresh = useOutletContext();
+  const bootstrapReady = React.useRef(false);
   const { animalId: linkedAnimalId } = useParams();
   const isProfile = Boolean(linkedAnimalId);
   const location = useLocation();
@@ -287,6 +290,8 @@ export default function Dashboard() {
   const [care, setCare] = useState(null);
   const [loadingHerds, setLoadingHerds] = useState(true);
   const [bootstrapError, setBootstrapError] = useState(false);
+  const [bootstrapRetry, setBootstrapRetry] = useState(0);
+  useLiveRefresh(() => setBootstrapRetry(attempt => attempt + 1), { enabled: bootstrapError });
   const [addingAnimal, setAddingAnimal] = useState(false);
   const [exportMode, setExportMode] = useState("farm");
   const [exportLoading, setExportLoading] = useState(false);
@@ -298,6 +303,7 @@ export default function Dashboard() {
   const { subscription, authFetch, refreshBackendUser, backendUser } = useBarnBuddyAuth();
   const selectedAnimal = linkedAnimalId && String(openedAnimal?.id) === linkedAnimalId ? openedAnimal : null;
   const herdParam = params.get("herd");
+  const getRequestedHerd = useEffectEvent(() => herdParam);
   const requestedHerdId = selectedAnimal ? String(selectedAnimal.herd_id ?? "unassigned") : herdParam;
   const selectedHerd = requestedHerdId === "unassigned"
     ? unassignedHerd
@@ -305,7 +311,7 @@ export default function Dashboard() {
   const selectedHerdId = selectedHerd?.id ?? null;
   const matchingHerdRecords = herdRecords?.herdId === selectedHerdId ? herdRecords : null;
   const animals = matchingHerdRecords?.animals || noAnimals;
-  const loadingAnimals = Boolean(selectedHerdId && !matchingHerdRecords);
+  const loadingAnimals = Boolean(selectedHerdId && !matchingHerdRecords && !bootstrapError);
   const animalsError = bootstrapError || Boolean(matchingHerdRecords?.error);
 
   const setAnimals = React.useCallback(update => {
@@ -423,15 +429,16 @@ export default function Dashboard() {
     let cancelled = false;
 
     async function loadDashboardBootstrap() {
-      setLoadingHerds(true);
-      setBootstrapError(false);
+      if (!bootstrapReady.current) setLoadingHerds(true);
       try {
-        const { data } = await getDashboardBootstrap(careWindow);
+        const { data } = await getDashboardBootstrap(careWindow, getRequestedHerd());
         if (cancelled) return;
         const nextHerd = data.selectedHerd || null;
         const items = Array.isArray(data.animals) ? data.animals : [];
         setHerds(Array.isArray(data.herds) ? data.herds : []);
-        setDefaultHerd(nextHerd);
+        bootstrapReady.current = true;
+        setBootstrapError(false);
+        setDefaultHerd(data.defaultHerd === undefined ? nextHerd : data.defaultHerd);
         setHerdRecords({ herdId: nextHerd?.id ?? null, animals: items });
         if (data.careSummary) {
           setCare({ key: getCareSummaryKey(nextHerd, items, careWindow, 0), summary: data.careSummary });
@@ -448,7 +455,7 @@ export default function Dashboard() {
 
     loadDashboardBootstrap();
     return () => { cancelled = true; };
-  }, [careWindow, loadingPreferences]);
+  }, [accountRefresh, bootstrapRetry, careWindow, loadingPreferences]);
 
   useEffect(() => {
     if (!selectedHerdId || loadingHerds || matchingHerdRecords) return undefined;

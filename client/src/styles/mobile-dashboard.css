@@ -137,6 +137,7 @@
     overflow: hidden;
   }
   .bb-mobile-sheet[open] { display: flex; flex-direction: column; }
+  .bb-mobile-sheet-grip { display: none; }
   .bb-mobile-sheet::backdrop { background: rgb(13 24 50 / 50%); }
   .bb-dark .bb-mobile-sheet::backdrop { background: rgb(0 0 0 / 65%); }
   .bb-mobile-sheet-heading {
@@ -293,16 +294,25 @@
       border-radius: 1.5rem 1.5rem 0 0;
       border-bottom: 0;
     }
-    .bb-mobile-sheet:not([data-full])::before {
+    .bb-mobile-sheet-grip {
+      display: grid;
+      place-items: center;
+      height: 2.75rem;
+      flex: 0 0 auto;
+      touch-action: none;
+      user-select: none;
+      cursor: grab;
+    }
+    .bb-mobile-sheet-grip:active { cursor: grabbing; }
+    .bb-mobile-sheet-grip::before {
       content: "";
       align-self: center;
       width: 2.625rem;
       height: 0.25rem;
-      margin-top: 0.75rem;
-      flex: 0 0 auto;
       border-radius: 1rem;
       background: var(--work-line);
     }
+    .bb-mobile-sheet-grip + .bb-mobile-sheet-heading { padding-top: 0; }
     .bb-dashboard .bb-mobile-sheet[data-full] {
       margin: 0;
       inset: var(--bb-visible-top, 0px) 0 auto;

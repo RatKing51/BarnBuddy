@@ -1,7 +1,8 @@
-import { Link, Outlet } from "react-router";
+import { Link, Outlet, useOutletContext } from "react-router";
 import { useAuth } from "../context/AuthContext";
 
 export default function PremiumRoute() {
+  const accountRefresh = useOutletContext();
   const { subscription } = useAuth();
 
   if (!subscription?.isPremium) {
@@ -35,5 +36,5 @@ export default function PremiumRoute() {
     );
   }
 
-  return <Outlet />;
+  return <Outlet context={accountRefresh} />;
 }

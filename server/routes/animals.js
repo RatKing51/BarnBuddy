@@ -319,7 +319,10 @@ router.get("/dashboard/bootstrap", authMiddleware, async (req, res) => {
         ]);
         const herds = herdsResult.rows;
         const hasUnassignedAnimals = Number(unassignedCountResult.rows[0]?.count) > 0;
-        const selectedHerd = herds[0] || (hasUnassignedAnimals ? { id: "unassigned", name: "Unassigned" } : null);
+        const unassigned = { id: "unassigned", name: "Unassigned" };
+        const defaultHerd = herds[0] || (hasUnassignedAnimals ? unassigned : null);
+        const selectedHerd = req.query.herd === "unassigned" ? unassigned
+            : herds.find(herd => String(herd.id) === req.query.herd) || defaultHerd;
 
         if (!selectedHerd) {
             return res.json({
@@ -346,6 +349,7 @@ router.get("/dashboard/bootstrap", authMiddleware, async (req, res) => {
         res.json({
             herds,
             hasUnassignedAnimals,
+            defaultHerd,
             selectedHerd,
             animals: animalsResult.rows,
             careSummary,

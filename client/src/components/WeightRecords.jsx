@@ -220,6 +220,7 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
   const setEditorOpen = open => setEditor({ key: openEntryKey, open });
   const [editingId, setEditingId] = useState(null);
   const [formError, setFormError] = useState("");
+  const [draftEdited, setDraftEdited] = useState(false);
   const [invalidField, setInvalidField] = useState(null);
   const [uncertainSave, setUncertainSave] = useState(null);
   const [loadError, setLoadError] = useState(false);
@@ -318,6 +319,7 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
     setRecords(current => [...current.filter(item => item.id !== savedRecord.id), savedRecord]);
     signatures.current.set(savedRecord.id, JSON.stringify(getRecordPayload(savedRecord)));
     setDraft(current => ({ ...current, recorded_date: getTodayDate(), weight: "", notes: "" }));
+    setDraftEdited(false);
     if (updatedAnimal) onAnimalSaved?.(updatedAnimal);
     setFormError("");
     setUncertainSave(null);
@@ -352,6 +354,7 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
   };
 
   const updateDraft = (field, value) => {
+    setDraftEdited(true);
     if (!invalidField || invalidField === field) {
       setInvalidField(null);
       setFormError("");
@@ -497,7 +500,8 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
   );
 
   return (
-    <div className="bb-weight-workspace space-y-6">
+    <div className="bb-weight-workspace space-y-6" data-account-draft={Boolean(draftEdited || adding || savingId || deletingId ||
+      records.some(record => signatures.current.get(record.id) !== JSON.stringify(getRecordPayload(record))))}>
       {mobile && loadError && <p role="alert" className="bb-mobile-empty">Weight history couldn’t load. <button type="button"
         className="bb-text-link" onClick={() => setLoadAttempt(current => current + 1)}>Try again</button></p>}
       {mobile && editorOpen && !loadError && (

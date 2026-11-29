@@ -23,9 +23,9 @@ export const getHerdCareSummary = (herdId, careWindowDays = 7) =>
         params: { careWindowDays },
     });
 
-export const getDashboardBootstrap = (careWindowDays = 7) =>
+export const getDashboardBootstrap = (careWindowDays = 7, herd) =>
     api.get("/animals/dashboard/bootstrap", {
-        params: { careWindowDays },
+        params: { careWindowDays, herd },
     });
 
 export const getAnimalsUnassigned = () =>
