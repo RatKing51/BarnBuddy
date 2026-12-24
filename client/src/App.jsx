@@ -97,6 +97,73 @@ function LegacyLegalRedirect() {
   return <Navigate replace to={location.hash === "#pp" ? "/privacy" : "/terms"} />;
 }
 
+const christmasStart = Date.parse("2026-12-24T00:00:00-06:00");
+const christmasEnd = Date.parse("2027-01-01T00:00:00-06:00");
+const christmasCode = "CHRISTMAS50";
+
+function ChristmasOffer({ pricing }) {
+  const [now, setNow] = useState(Date.now);
+  const [copyLabel, setCopyLabel] = useState("Copy code");
+
+  useEffect(() => {
+    const boundary = now < christmasStart ? christmasStart : christmasEnd;
+    if (now >= christmasEnd) return undefined;
+
+    const refresh = () => setNow(Date.now());
+    const timer = window.setTimeout(refresh, Math.min(boundary - now, 2147483647));
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [now]);
+
+  if (now < christmasStart || now >= christmasEnd) return null;
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(christmasCode);
+      setCopyLabel("Copied!");
+    } catch {
+      setCopyLabel("Select the code to copy it");
+    }
+  }
+
+  return (
+    <aside aria-label="Christmas offer" className="border-b border-blue-300/25 bg-[#0f2650] px-4 py-3 text-white">
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-3 text-center md:flex-row md:gap-6 md:text-left">
+        <div className="min-w-0">
+          <p className="text-base font-semibold leading-snug">
+            Christmas offer · 50% off your first two paid months of BarnBuddy Premium
+          </p>
+          <p className="mt-1 text-sm leading-5 text-blue-100">
+            New subscribers only. $2.50/month for two months, then $5/month. Redeem by Dec 31, 11:59 PM CT.
+          </p>
+          {pricing && (
+            <p className="mt-1 text-sm leading-5 text-white">
+              Turn off “Billed annually” and enter the code at checkout. Check the discount before subscribing.
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-3">
+          <code className="select-all rounded-md border border-dashed border-blue-300/60 px-3 py-2 text-base font-bold tracking-wide text-white">{christmasCode}</code>
+          {pricing ? (
+            <button type="button" onClick={copyCode} aria-live="polite" className="min-h-11 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#101d42] hover:bg-blue-100 focus-visible:outline focus-visible:outline-offset-4">
+              {copyLabel}
+            </button>
+          ) : (
+            <Link to="/pricing" className="inline-flex min-h-11 items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#101d42] hover:bg-blue-100 focus-visible:outline focus-visible:outline-offset-4">
+              View offer
+            </Link>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
 function AppContent() {
   const location = useLocation();
   const { user, subscription } = useAuth();
@@ -267,6 +334,9 @@ function AppContent() {
       ) : (
       <>
       {showShell && <Navbar />}
+      {!subscription?.isPremium && /^\/(pricing\/?)?$/.test(location.pathname) && (
+        <ChristmasOffer pricing={location.pathname !== "/"} />
+      )}
       {showAnnouncement && (
         <section aria-live="polite" aria-atomic="true" className={`border-b px-4 py-3 text-white shadow-lg shadow-black/15 sm:py-4 ${announcementStyle.shell}`}>
           <div className="mx-auto flex max-w-7xl flex-col gap-4 md:flex-row md:items-center md:justify-between">
