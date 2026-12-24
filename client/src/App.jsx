@@ -97,8 +97,8 @@ function LegacyLegalRedirect() {
   return <Navigate replace to={location.hash === "#pp" ? "/privacy" : "/terms"} />;
 }
 
-const christmasStart = Date.parse("2026-12-24T00:00:00-06:00");
-const christmasEnd = Date.parse("2027-01-01T00:00:00-06:00");
+const christmasStart = Date.parse("2026-12-24T12:09:00-06:00");
+const christmasEnd = Date.parse("2026-12-31T23:59:00-06:00");
 const christmasCode = "CHRISTMAS50";
 
 function ChristmasOffer({ pricing }) {
