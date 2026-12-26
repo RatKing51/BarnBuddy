@@ -67,6 +67,17 @@ test("server auth middleware rejects requests without a verified Clerk user", as
   assert.equal(nextCalled, false);
 });
 
+test("a token for a newly selected account cannot submit the previous account's form", async () => {
+  const response = createResponse();
+  await authMiddleware({
+    auth: () => ({ userId: "user_new" }),
+    method: "POST",
+    originalUrl: "/api/animals",
+    headers: { "x-barnbuddy-account": "user_previous" },
+  }, response, () => assert.fail("Request reached the wrong account"));
+  assert.equal(response.statusCode, 409);
+});
+
 test("trusted premium grants require a valid source and expiration", () => {
   const manualGrant = getSubscriptionFromTrustedState(false, {
     subscription_is_premium: true,

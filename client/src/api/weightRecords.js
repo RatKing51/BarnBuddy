@@ -9,5 +9,5 @@ export const createWeightRecord = (animalId, data) =>
 export const updateWeightRecord = (animalId, recordId, data) =>
   api.put(`/animals/${animalId}/weight-records/${recordId}`, data);
 
-export const deleteWeightRecord = (animalId, recordId) =>
-  api.delete(`/animals/${animalId}/weight-records/${recordId}`);
+export const deleteWeightRecord = (animalId, recordId, version) =>
+  api.delete(`/animals/${animalId}/weight-records/${recordId}`, { data: { record_version: version } });

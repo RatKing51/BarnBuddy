@@ -38,6 +38,13 @@ function requestFor(path, { method = "POST", premium = false } = {}) {
   };
 }
 
+test("a profile save counts as record creation only when logging a weight", () => {
+  const edit = requestFor("/api/animals/123", { method: "PUT" });
+  assert.equal(getUsageLimit(edit), null);
+  edit.body = { weight_record_date: "2026-01-02" };
+  assert.deepEqual(getUsageLimit(edit), getUsageLimit(requestFor("/api/animals/123/weight-records")));
+});
+
 test("record creation routes share the recommended cooldown and quotas", () => {
   const paths = [
     "/api/animals",

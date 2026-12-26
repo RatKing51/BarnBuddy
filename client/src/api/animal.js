@@ -12,8 +12,8 @@ export const createAnimal = (data) =>
 export const updateAnimal = (data, id) =>
     api.put(`/animals/${id}`, data);
 
-export const deleteAnimal = (id) =>
-    api.delete(`/animals/${id}`);
+export const deleteAnimal = (id, version) =>
+    api.delete(`/animals/${id}`, { data: { record_version: version } });
 
 export const getAnimalsForHerd = (herdId) =>
     api.get(`/animals/herd/${herdId}`);

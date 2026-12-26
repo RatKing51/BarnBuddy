@@ -163,7 +163,7 @@ function AdvisorHeader() {
             Back to Dashboard
           </Link>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">BarnBuddy FFA</p>
+            <Link to="/" aria-label="BarnBuddy home" className="inline-block text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">BarnBuddy FFA</Link>
             <h1 className="mt-1 text-xl font-semibold text-white">Chapter advisor workspace</h1>
           </div>
         </div>

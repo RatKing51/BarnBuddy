@@ -46,6 +46,8 @@ const config = {
       logo: {
         alt: 'BarnBuddy Docs',
         src: 'img/logo.svg',
+        href: 'https://barnbuddy.pro',
+        target: '_self',
       },
       items: [
         {

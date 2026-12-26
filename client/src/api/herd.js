@@ -9,5 +9,5 @@ export const createHerd = (data) =>
 export const updateHerd = (id, data) =>
   api.put(`/herds/${id}`, data);
 
-export const deleteHerd = (id) =>
-  api.delete(`/herds/${id}`);
+export const deleteHerd = (id, version) =>
+  api.delete(`/herds/${id}`, { data: { record_version: version } });

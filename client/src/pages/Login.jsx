@@ -1,6 +1,6 @@
 import React from "react";
 import { SignIn, useAuth } from "@clerk/react";
-import { Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import InvitationCompletionRedirect from "../components/InvitationCompletionRedirect";
 
 function safeInternalReturnTo(value, fallback = "/dashboard") {
@@ -110,7 +110,7 @@ export default function Login() {
               <div className="mx-auto w-full max-w-[28rem] rounded-lg border border-white/15 bg-[#0f2650] p-5 sm:p-8">
                 <div className="mb-5 sm:mb-6">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-blue-200 sm:hidden">
-                    BarnBuddy.
+                    <Link to="/" aria-label="BarnBuddy home">BarnBuddy.</Link>
                   </p>
                   <h1 className="text-2xl font-semibold leading-tight sm:text-3xl">
                     Welcome back
@@ -133,7 +133,7 @@ export default function Login() {
             <div className="flex min-w-0 items-center lg:col-span-6">
               <div className="mx-auto w-full max-w-xl bg-transparent py-2 sm:py-4 lg:p-6">
                 <h2 className="hidden text-3xl font-semibold sm:mb-4 sm:block lg:text-4xl">
-                  BarnBuddy.
+                  <Link to="/" aria-label="BarnBuddy home">BarnBuddy.</Link>
                 </h2>
                 <p className="hidden text-white/80 sm:mb-6 sm:block sm:text-base">
                   Open your herd dashboard to check upcoming care.

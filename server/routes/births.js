@@ -46,7 +46,7 @@ router.get("/", authMiddleware, async (req, res) => {
     try {
         await ensureBirthSchema();
         const result = await pool.query(
-            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex,
+            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex, a.record_version AS offspring_version,
                     r.breeding_date, r.outcome,
                     dam.name as dam_name, sire.name as sire_name
              FROM births b
@@ -74,7 +74,7 @@ router.get("/animal/:animalId", authMiddleware, async (req, res) => {
         await ensureBirthSchema();
         // Get births where animal is offspring
         const offspringResult = await pool.query(
-            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex,
+            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex, a.record_version AS offspring_version,
                     r.breeding_date, r.outcome,
                     dam.name as dam_name, sire.name as sire_name
              FROM births b
@@ -88,7 +88,7 @@ router.get("/animal/:animalId", authMiddleware, async (req, res) => {
 
         // Get births where animal is dam (mother)
         const damResult = await pool.query(
-            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex,
+            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex, a.record_version AS offspring_version,
                     r.breeding_date, r.outcome,
                     dam.name as dam_name, sire.name as sire_name
              FROM births b
@@ -102,7 +102,7 @@ router.get("/animal/:animalId", authMiddleware, async (req, res) => {
 
         // Get births where animal is sire (father)
         const sireResult = await pool.query(
-            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex,
+            `SELECT b.*, a.name as offspring_name, a.sex as offspring_sex, a.record_version AS offspring_version,
                     r.breeding_date, r.outcome,
                     dam.name as dam_name, sire.name as sire_name
              FROM births b

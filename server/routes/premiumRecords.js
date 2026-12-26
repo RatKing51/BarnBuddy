@@ -12,7 +12,7 @@ const { sendRouteError } = require("../utils/routeErrors");
 const router = express.Router();
 
 const animalResponseColumns = `
-  id, user_id, herd_id, name, species, sex, birthdate, age, comments,
+  id, user_id, herd_id, name, species, sex, birthdate, age, comments, record_version,
   weight, behavior, tag_id, image_url, birth_weight, birth_notes,
   tracking_years, dam_id, sire_id, status, deceased_date, deceased_notes,
   created_at, image_mime_type,
@@ -70,7 +70,7 @@ async function archiveSoldAnimal(userId, animalId, category) {
 
   const result = await pool.query(
     `UPDATE animals
-     SET status = 'archived',
+     SET status = 'archived', record_version = record_version + 1,
          deceased_date = NULL,
          deceased_notes = NULL
      WHERE id = $1

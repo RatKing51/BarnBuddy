@@ -1,5 +1,6 @@
 const { clerkClient } = require("@clerk/express");
 const pool = require("../data-source");
+const withTransaction = require("../utils/withTransaction");
 
 let schemaReadyPromise;
 
@@ -59,6 +60,7 @@ function ensureSchema() {
         ALTER COLUMN subscription_is_premium SET DEFAULT false;
 
       ALTER TABLE herds
+        ADD COLUMN IF NOT EXISTS record_version INTEGER NOT NULL DEFAULT 1,
         ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '',
         ADD COLUMN IF NOT EXISTS location TEXT DEFAULT ''
     `);
@@ -167,70 +169,58 @@ function getClerkProfileFromWebhookUser(clerkUser) {
 
 async function findOrCreateLocalUser({ clerkUserId, email, name }) {
   await ensureSchema();
-  console.info("Syncing Clerk user to local database:", {
-    clerkUserId,
-    email,
+  // Avoid a write (and a row lock) on every dashboard read.
+  const existing = await pool.query(
+    `SELECT id, name, email FROM users
+     WHERE clerk_user_id = $1 AND email = $2 AND name IS NOT DISTINCT FROM $3
+       AND EXISTS (SELECT 1 FROM herds WHERE user_id = users.id)`,
+    [clerkUserId, email, name]
+  );
+  if (existing.rows.length) return existing.rows[0];
+
+  return withTransaction(async (client) => {
+    // Lock even before a users row exists. Requests and webhooks can arrive
+    // together, including on different server instances.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('barnbuddy-user'), hashtext($1))", [clerkUserId]);
+    const { rows } = await client.query(
+      `SELECT id, clerk_user_id, name, email FROM users
+       WHERE clerk_user_id = $1 OR LOWER(email) = LOWER($2)
+       ORDER BY id FOR UPDATE`,
+      [clerkUserId, email]
+    );
+    const linked = rows.find(row => row.clerk_user_id === clerkUserId);
+    const other = rows.find(row => row !== linked);
+    let user;
+    if (linked && (other || email === getFallbackEmailForClerkUserId(clerkUserId))) {
+      // A temporary profile lookup failure or email collision must never move a farm.
+      user = { id: linked.id, name: linked.name, email: linked.email };
+    } else if (linked || other) {
+      if (!linked && (other.clerk_user_id || rows.length !== 1)) {
+        throw new Error("Email already belongs to another account.");
+      }
+      const updated = await client.query(
+        `UPDATE users SET clerk_user_id = $1, name = $2, email = $3
+         WHERE id = $4 RETURNING id, name, email`,
+        [clerkUserId, name, email, (linked || other).id]
+      );
+      user = updated.rows[0];
+    } else {
+      const inserted = await client.query(
+        `INSERT INTO users (clerk_user_id, name, email, password, onboarding_required, onboarding_completed)
+         VALUES ($1, $2, $3, 'clerk_managed', true, false)
+         RETURNING id, name, email`,
+        [clerkUserId, name, email]
+      );
+      user = inserted.rows[0];
+    }
+
+    await client.query(
+      `INSERT INTO herds (user_id, name, description, location)
+       SELECT $1, 'Default Herd', '', '' WHERE NOT EXISTS (SELECT 1 FROM herds WHERE user_id = $1)`,
+      [user.id]
+    );
+    return user;
   });
-
-  const existingByClerkId = await pool.query(
-    "SELECT id, name, email FROM users WHERE clerk_user_id = $1",
-    [clerkUserId]
-  );
-
-  const existingByEmail = await pool.query(
-    "SELECT id, name, email FROM users WHERE LOWER(email) = LOWER($1)",
-    [email]
-  );
-
-  const clerkLinkedUser = existingByClerkId.rows[0];
-  let user = existingByEmail.rows[0];
-
-  if (user && clerkLinkedUser && user.id !== clerkLinkedUser.id) {
-    await pool.query(
-      "UPDATE users SET clerk_user_id = NULL WHERE id = $1",
-      [clerkLinkedUser.id]
-    );
-    const updated = await pool.query(
-      "UPDATE users SET clerk_user_id = $1, name = $2, email = $3 WHERE id = $4 RETURNING id, name, email",
-      [clerkUserId, name, email, user.id]
-    );
-    user = updated.rows[0];
-    console.info("Re-linked Clerk user to existing email user:", { userId: user.id, clerkUserId });
-  } else if (user) {
-    const updated = await pool.query(
-      "UPDATE users SET clerk_user_id = $1, name = $2, email = $3 WHERE id = $4 RETURNING id, name, email",
-      [clerkUserId, name, email, user.id]
-    );
-    user = updated.rows[0];
-    console.info("Linked Clerk user by email:", { userId: user.id, clerkUserId });
-  } else if (clerkLinkedUser) {
-    const updated = await pool.query(
-      "UPDATE users SET name = $1, email = $2 WHERE clerk_user_id = $3 RETURNING id, name, email",
-      [name, email, clerkUserId]
-    );
-    user = updated.rows[0];
-    console.info("Updated existing Clerk-linked user:", { userId: user.id, clerkUserId });
-  } else {
-    const inserted = await pool.query(
-      `INSERT INTO users (clerk_user_id, name, email, password, onboarding_required, onboarding_completed)
-       VALUES ($1, $2, $3, $4, true, false)
-       RETURNING id, name, email`,
-      [clerkUserId, name, email, "clerk_managed"]
-    );
-    user = inserted.rows[0];
-    console.info("Created local user for Clerk signup:", { userId: user.id, clerkUserId });
-  }
-
-  const herdResult = await pool.query(
-    "INSERT INTO herds (user_id, name, description, location) SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM herds WHERE user_id = $1)",
-    [user.id, "Default Herd", "", ""]
-  );
-  console.info("Ensured default herd for user:", {
-    userId: user.id,
-    inserted: herdResult.rowCount > 0,
-  });
-
-  return user;
 }
 
 async function findOrCreateLocalUserFromAuth(auth) {

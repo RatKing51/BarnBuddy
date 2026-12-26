@@ -1,116 +1,108 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuth as useClerkAuth, useUser } from "@clerk/react";
-import { accountClientId, setAuthTokenGetter } from "../api/axios";
+import { accountClientId, bindAccountSession, getSessionToken, notifyAccountWrite } from "../api/axios";
 import { API_URL, CLERK_PREMIUM_FEATURE_SLUG, CLERK_PREMIUM_PLAN_ID, CLERK_PREMIUM_PLAN_SLUG } from "../config/env";
 import { getSubscriptionFromClerk } from "../config/subscription";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-    const { isLoaded, isSignedIn, getToken, signOut, sessionClaims, has } = useClerkAuth();
+    const auth = useClerkAuth();
+    // A switch can go straight from signed in to signed in. Reset all
+    // account state (including drafts and preferences) at that boundary.
+    return (
+        <AccountSession key={`${auth.userId ?? ""}:${auth.sessionId ?? ""}`} auth={auth}>
+            {children}
+        </AccountSession>
+    );
+}
+
+function AccountSession({ auth, children }) {
+    const { isLoaded, isSignedIn, userId, getToken, signOut, sessionClaims, has } = auth;
     const { user: clerkUser } = useUser();
     const [backendUser, setBackendUser] = useState(null);
     const [backendPreferences, setBackendPreferences] = useState(null);
     const [backendAuthLoading, setBackendAuthLoading] = useState(true);
     const [backendAuthError, setBackendAuthError] = useState(null);
+    const requestId = useRef(0);
+    const preferenceSave = useRef(0);
+    const [session] = useState(() => ({ userId, getToken }));
 
-    useEffect(() => {
-        setAuthTokenGetter(getToken);
-    }, [getToken]);
+    useLayoutEffect(() => bindAccountSession(session), [session]);
+    useLayoutEffect(() => { session.getToken = getToken; }, [getToken, session]);
+    const isCurrentSession = useCallback(() => !session.signal.aborted, [session]);
 
     const logout = useCallback(async function logout() {
         await signOut();
     }, [signOut]);
 
     const authFetch = useCallback(async function authFetch(url, options = {}) {
-        let token = await getToken();
-        if (!token && isSignedIn) {
-            token = await getToken({ skipCache: true });
-        }
+        const token = await getSessionToken(session);
         const headers = new Headers(options.headers || {});
         headers.set("X-BarnBuddy-Client", accountClientId);
-
+        headers.set("X-BarnBuddy-Account", session.userId);
+        headers.set("Authorization", `Bearer ${token}`);
         if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
             headers.set("Content-Type", "application/json");
         }
-
-        if (token) {
-            headers.set("Authorization", `Bearer ${token}`);
-        }
-
-        return fetch(url, {
+        const response = await fetch(url, {
             ...options,
             headers,
+            signal: options.signal ? AbortSignal.any([session.signal, options.signal]) : session.signal,
         });
-    }, [getToken, isSignedIn]);
+        if (response.ok) notifyAccountWrite(session, options.method);
+        return response;
+    }, [session]);
 
-    const refreshBackendUser = useCallback(async function refreshBackendUser({ refreshFfaAccess = false } = {}) {
+    const refreshBackendUser = useCallback(async function refreshBackendUser({ refreshFfaAccess = false, mayApply, signal } = {}) {
         if (!isSignedIn) return null;
-
+        const id = ++requestId.current;
+        const savedAtStart = preferenceSave.current;
         if (refreshFfaAccess) {
-            // Invitation acceptance can change Clerk Organization membership
-            // without changing the signed-in session. Refresh that membership
-            // cache before rebuilding the shared BarnBuddy user state.
-            await authFetch(`${API_URL}/ffa-chapters/me`).catch(() => null);
+            // Invitation acceptance can change membership within the same session.
+            await authFetch(`${API_URL}/api/ffa-chapters/me`, { signal }).catch(() => null);
         }
 
-        const res = await authFetch(`${API_URL}/auth/me`);
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok) {
+        const res = await authFetch(`${API_URL}/auth/me`, { cache: "no-store", signal });
+        const data = await res.json();
+        if (!res.ok || !data.user || data.user.clerkUserId !== userId) {
             throw new Error(data.error || data.message || "Failed to sync account");
         }
 
-        setBackendUser(data.user || null);
-        setBackendPreferences(data.preferences || null);
+        if (session.signal.aborted || id !== requestId.current || (mayApply && !mayApply())) return null;
+        setBackendUser(data.user);
+        if (savedAtStart === preferenceSave.current) setBackendPreferences(data.preferences || null);
         setBackendAuthError(null);
         return data;
-    }, [authFetch, isSignedIn]);
+    }, [authFetch, isSignedIn, session, userId]);
 
     useEffect(() => {
-        let cancelled = false;
-
-        async function syncBackendUser() {
-            if (!isLoaded) return;
-
-            if (!isSignedIn) {
-                setBackendUser(null);
-                setBackendPreferences(null);
-                setBackendAuthError(null);
-                setBackendAuthLoading(false);
-                return;
-            }
-
-            try {
-                setBackendAuthLoading(true);
-                setBackendAuthError(null);
-
-                const data = await refreshBackendUser();
-
-                if (!cancelled) {
-                    setBackendUser(data.user || null);
-                    setBackendPreferences(data.preferences || null);
-                }
-            } catch (err) {
-                console.error("Backend account sync failed:", err);
-                if (!cancelled) {
-                    setBackendUser(null);
-                    setBackendPreferences(null);
-                    setBackendAuthError(err);
-                }
-            } finally {
-                if (!cancelled) {
-                    setBackendAuthLoading(false);
-                }
-            }
+        if (!isLoaded) return;
+        if (!isSignedIn) {
+            setBackendAuthLoading(false);
+            return;
         }
 
-        syncBackendUser();
-
-        return () => {
-            cancelled = true;
-        };
+        let cancelled = false;
+        setBackendAuthLoading(true);
+        refreshBackendUser().catch(error => {
+            if (!cancelled) setBackendAuthError(error);
+        }).finally(() => {
+            if (!cancelled) setBackendAuthLoading(false);
+        });
+        return () => { cancelled = true; };
     }, [isLoaded, isSignedIn, refreshBackendUser]);
+
+    const savePreferences = useCallback(async patch => {
+        const response = await authFetch(`${API_URL}/auth/preferences`, {
+            method: "PATCH",
+            body: JSON.stringify(patch),
+        });
+        if (!response.ok) throw new Error("Failed to save preferences");
+        const saved = await response.json();
+        preferenceSave.current++;
+        setBackendPreferences(saved);
+    }, [authFetch]);
 
     const deleteAccount = useCallback(async function deleteAccount() {
         const res = await authFetch(`${API_URL}/auth/me`, {
@@ -125,7 +117,7 @@ export function AuthProvider({ children }) {
         await signOut();
     }, [authFetch, signOut]);
 
-    const user = isSignedIn ? clerkUser : null;
+    const user = isSignedIn && clerkUser?.id === userId ? clerkUser : null;
     const loading = !isLoaded;
     const hasPremiumAccess = useMemo(() => {
         if (!isLoaded || !isSignedIn || typeof has !== "function") return false;
@@ -149,19 +141,21 @@ export function AuthProvider({ children }) {
 
     const subscription = useMemo(
         () => getSubscriptionFromClerk({
-            user: clerkUser,
+            user,
             sessionClaims,
             backendUser,
             hasPremiumAccess,
         }),
-        [backendUser, clerkUser, hasPremiumAccess, sessionClaims]
+        [backendUser, user, hasPremiumAccess, sessionClaims]
     );
 
     const value = useMemo(
         () => ({
             user,
             backendUser,
+            isCurrentSession,
             backendPreferences,
+            savePreferences,
             backendAuthLoading,
             backendAuthError,
             subscription,
@@ -174,7 +168,9 @@ export function AuthProvider({ children }) {
         [
             user,
             backendUser,
+            isCurrentSession,
             backendPreferences,
+            savePreferences,
             backendAuthLoading,
             backendAuthError,
             subscription,

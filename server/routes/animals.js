@@ -5,6 +5,8 @@ const authMiddleware = require("../middleware/authMiddleware");
 const { detectImageMimeType, supportedImageTypes } = require("../utils/imageFiles");
 const { isBlank, normalizeDateOnly } = require("../utils/requestValues");
 const { sendRouteError } = require("../utils/routeErrors");
+const withTransaction = require("../utils/withTransaction");
+const { checkRecordVersion } = require("../utils/recordVersion");
 const {
   createAnimalImageKey,
   deleteObject,
@@ -16,7 +18,7 @@ const {
 const router = express.Router();
 
 const animalResponseColumns = `
-  id, user_id, herd_id, name, species, sex, birthdate, age, comments,
+  id, user_id, herd_id, name, species, sex, birthdate, age, comments, record_version,
   weight, behavior, tag_id, image_url, birth_weight, birth_notes,
   tracking_years, dam_id, sire_id, status, deceased_date, deceased_notes,
   created_at, image_mime_type,
@@ -272,8 +274,17 @@ async function validateAnimalRelationships(userId, { herdId, damId, sireId, curr
     return "";
 }
 
-async function syncAnimalCurrentWeight(animalId, userId) {
-    const latest = await pool.query(
+async function lockAnimal(client, req, expectedVersion) {
+    const { rows } = await client.query(
+        "SELECT record_version, image_key, image_url, dam_id, sire_id, weight FROM animals WHERE id=$1 AND user_id=$2 FOR UPDATE",
+        [req.params.id, req.user.id]
+    );
+    checkRecordVersion(rows[0], expectedVersion, "Animal");
+    return rows[0];
+}
+
+async function syncAnimalCurrentWeight(client, animalId, userId) {
+    const latest = await client.query(
         `SELECT weight
          FROM weight_records
          WHERE animal_id = $1 AND user_id = $2
@@ -283,9 +294,9 @@ async function syncAnimalCurrentWeight(animalId, userId) {
     );
 
     const latestWeight = latest.rows[0]?.weight || null;
-    const result = await pool.query(
+    const result = await client.query(
         `UPDATE animals
-         SET weight = $1
+         SET weight = $1, record_version = record_version + 1
          WHERE id = $2 AND user_id = $3
          RETURNING ${animalResponseColumns}`,
         [latestWeight, animalId, userId]
@@ -294,6 +305,24 @@ async function syncAnimalCurrentWeight(animalId, userId) {
     return result.rows[0] || null;
 }
 
+
+// Serialize history changes per animal. The latest-weight query must run
+// after the other transaction commits, on this same database connection.
+async function changeWeightRecord(req, change) {
+    return withTransaction(async client => {
+        await lockAnimal(client, req);
+        if (req.params.recordId) {
+            const { rows } = await client.query(
+                "SELECT record_version FROM weight_records WHERE id=$1 AND animal_id=$2 AND user_id=$3 FOR UPDATE",
+                [req.params.recordId, req.params.id, req.user.id]
+            );
+            checkRecordVersion(rows[0], req.body?.record_version, "Weight record");
+        }
+        const result = await change(client);
+        const animal = await syncAnimalCurrentWeight(client, req.params.id, req.user.id);
+        return { record: result.rows[0], animal };
+    });
+}
 // Get unassigned animals
 router.get("/unassigned", authMiddleware, async (req, res) => {
     try {
@@ -430,21 +459,14 @@ router.post("/:id/weight-records", authMiddleware, async (req, res) => {
     if (recordedDate.error) return res.status(400).json({ error: recordedDate.error });
 
     try {
-        const animal = await ensureAnimalOwner(req.params.id, req.user.id);
-        if (!animal) return res.status(404).json({ error: "Animal not found" });
-
-        const result = await pool.query(
-            `INSERT INTO weight_records
-             (user_id, animal_id, recorded_date, weight, unit, notes)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             RETURNING *`,
+        const saved = await changeWeightRecord(req, client => client.query(
+            `INSERT INTO weight_records (user_id, animal_id, recorded_date, weight, unit, notes)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
             [req.user.id, req.params.id, recordedDate.value, weight, unit, notes]
-        );
-        const updatedAnimal = await syncAnimalCurrentWeight(req.params.id, req.user.id);
-
-        res.status(201).json({ record: result.rows[0], animal: updatedAnimal });
+        ));
+        res.status(201).json(saved);
     } catch (err) {
-        console.error(err);
+        if (!err.status) console.error(err);
         sendRouteError(res, err, "Failed to create weight record");
     }
 });
@@ -462,57 +484,29 @@ router.put("/:id/weight-records/:recordId", authMiddleware, async (req, res) => 
     if (recordedDate.error) return res.status(400).json({ error: recordedDate.error });
 
     try {
-        const result = await pool.query(
-            `UPDATE weight_records wr
-             SET recorded_date = $1,
-                 weight = $2,
-                 unit = $3,
-                 notes = $4,
-                 updated_at = CURRENT_TIMESTAMP
-             FROM animals a
-             WHERE wr.id = $5
-               AND wr.animal_id = a.id
-               AND wr.animal_id = $6
-               AND wr.user_id = $7
-               AND a.user_id = $7
-             RETURNING wr.*`,
+        const saved = await changeWeightRecord(req, client => client.query(
+            `UPDATE weight_records
+             SET recorded_date=$1, weight=$2, unit=$3, notes=$4,
+                 updated_at=CURRENT_TIMESTAMP, record_version=record_version+1
+             WHERE id=$5 AND animal_id=$6 AND user_id=$7 RETURNING *`,
             [recordedDate.value, weight, unit, notes, req.params.recordId, req.params.id, req.user.id]
-        );
-
-        if (!result.rows.length) {
-            return res.status(404).json({ error: "Weight record not found" });
-        }
-
-        const updatedAnimal = await syncAnimalCurrentWeight(req.params.id, req.user.id);
-        res.json({ record: result.rows[0], animal: updatedAnimal });
+        ));
+        res.json(saved);
     } catch (err) {
-        console.error(err);
+        if (!err.status) console.error(err);
         sendRouteError(res, err, "Failed to update weight record");
     }
 });
 
 router.delete("/:id/weight-records/:recordId", authMiddleware, async (req, res) => {
     try {
-        const result = await pool.query(
-            `DELETE FROM weight_records wr
-             USING animals a
-             WHERE wr.id = $1
-               AND wr.animal_id = a.id
-               AND wr.animal_id = $2
-               AND wr.user_id = $3
-               AND a.user_id = $3
-             RETURNING wr.id`,
+        const { animal } = await changeWeightRecord(req, client => client.query(
+            "DELETE FROM weight_records WHERE id=$1 AND animal_id=$2 AND user_id=$3",
             [req.params.recordId, req.params.id, req.user.id]
-        );
-
-        if (!result.rows.length) {
-            return res.status(404).json({ error: "Weight record not found" });
-        }
-
-        const updatedAnimal = await syncAnimalCurrentWeight(req.params.id, req.user.id);
-        res.json({ message: "Weight record deleted", animal: updatedAnimal });
+        ));
+        res.json({ message: "Weight record deleted", animal });
     } catch (err) {
-        console.error(err);
+        if (!err.status) console.error(err);
         sendRouteError(res, err, "Failed to delete weight record");
     }
 });
@@ -893,37 +887,40 @@ router.put("/:id", authMiddleware, async (req, res) => {
         });
         if (relationshipError) return res.status(400).json({ error: relationshipError });
 
-        const result = await pool.query(
-            `UPDATE animals
-             SET herd_id=$1,
-                 name=$2,
-                 species=$3,
-                 sex=$4,
-                 birthdate=$5,
-                 age=$6,
-                 comments=$7,
-                 weight=$8,
-                 behavior=$9,
-                 tag_id=$10,
-                 image_url=$13,
-                 status=$14,
-                 deceased_date=$15,
-                 deceased_notes=$16,
-                 dam_id=$17,
-                 sire_id=$18
-             WHERE id=$11 AND user_id=$12
-             RETURNING ${animalResponseColumns}`,
-            [herd_id, name, species, sex, birthdate, age, comments, weight, behavior, tag_id, id, req.user.id, image_url, status, deceased_date || null, deceased_notes || null, dam_id, sire_id]
-        );
+        const historyDate = normalizeDateOnly(req.body.weight_record_date, { label: "Recorded date" });
+        if (historyDate.error) return res.status(400).json({ error: historyDate.error });
 
-        if (result.rows.length === 0) return res.status(404).json({ error: "Animal not found" });
-        res.json(result.rows[0]);
+        const saved = await withTransaction(async client => {
+            const current = await lockAnimal(client, req, req.body.record_version);
+            // The General form doesn't edit parent links or the image URL.
+            if (!Object.hasOwn(req.body, "dam_id")) dam_id = current.dam_id;
+            if (!Object.hasOwn(req.body, "sire_id")) sire_id = current.sire_id;
+            if (!Object.hasOwn(req.body, "image_url")) image_url = current.image_url;
+            const result = await client.query(
+                `UPDATE animals SET herd_id=$1, name=$2, species=$3, sex=$4, birthdate=$5, age=$6,
+                     comments=$7, weight=$8, behavior=$9, tag_id=$10, image_url=$13, status=$14,
+                     deceased_date=$15, deceased_notes=$16, dam_id=$17, sire_id=$18,
+                     record_version=record_version+1
+                 WHERE id=$11 AND user_id=$12 RETURNING ${animalResponseColumns}`,
+                [herd_id, name, species, sex, birthdate, age, comments, weight, behavior, tag_id,
+                 id, req.user.id, image_url, status, deceased_date || null, deceased_notes || null, dam_id, sire_id]
+            );
+            if (historyDate.value && weight && Number(current.weight) !== weight) {
+                await client.query(
+                    `INSERT INTO weight_records (user_id, animal_id, recorded_date, weight, unit, notes)
+                     VALUES ($1, $2, $3, $4, 'lb', 'Logged from General weight field')`,
+                    [req.user.id, id, historyDate.value, weight]
+                );
+                return syncAnimalCurrentWeight(client, id, req.user.id);
+            }
+            return result.rows[0];
+        });
+        res.json(saved);
     } catch (err) {
-        console.error(err);
+        if (!err.status) console.error(err);
         sendRouteError(res, err, "Failed to update animal");
     }
 });
-
 // Update birth data for an animal (separate endpoint)
 router.put("/:id/birth-data", authMiddleware, async (req, res) => {
     const { id } = req.params;
@@ -951,52 +948,33 @@ router.put("/:id/birth-data", authMiddleware, async (req, res) => {
 
 // Delete animal
 router.delete("/:id", authMiddleware, async (req, res) => {
-    const { id } = req.params;
-
+    const params = [req.params.id, req.user.id];
     try {
-        const animalImageResult = await pool.query(
-            "SELECT image_key FROM animals WHERE id=$1 AND user_id=$2",
-            [id, req.user.id]
-        );
-
-        const linkedBirths = await pool.query(
-            "SELECT reproduction_id FROM births WHERE offspring_id=$1 AND user_id=$2",
-            [id, req.user.id]
-        );
-
-        await pool.query(
-            "DELETE FROM births WHERE offspring_id=$1 AND user_id=$2",
-            [id, req.user.id]
-        );
-
-        const result = await pool.query(
-            "DELETE FROM animals WHERE id=$1 AND user_id=$2 RETURNING id",
-            [id, req.user.id]
-        );
-
-        if (result.rows.length === 0) return res.status(404).json({ error: "Animal not found" });
-        const imageKey = animalImageResult.rows[0]?.image_key;
+        const imageKey = await withTransaction(async client => {
+            const animal = await lockAnimal(client, req, req.body?.record_version);
+            await client.query(
+                `WITH removed AS (
+                     DELETE FROM births WHERE offspring_id=$1 AND user_id=$2 RETURNING reproduction_id
+                 ), counts AS (
+                     SELECT reproduction_id, COUNT(*)::int AS total FROM removed GROUP BY reproduction_id
+                 )
+                 UPDATE reproductions r
+                 SET offspring_count=GREATEST(COALESCE(r.offspring_count, 0) - counts.total, 0),
+                     updated_at=CURRENT_TIMESTAMP
+                 FROM counts WHERE r.id=counts.reproduction_id AND r.user_id=$2`, params
+            );
+            await client.query("DELETE FROM animals WHERE id=$1 AND user_id=$2", params);
+            return animal.image_key;
+        });
         if (imageKey) {
             await deleteObject(imageKey).catch((err) => {
                 console.error("Failed to delete animal image from R2:", err);
             });
         }
-        await Promise.all(
-            linkedBirths.rows
-                .filter((birth) => birth.reproduction_id)
-                .map((birth) => pool.query(
-                    `UPDATE reproductions
-                     SET offspring_count = GREATEST(COALESCE(offspring_count, 0) - 1, 0),
-                         updated_at = CURRENT_TIMESTAMP
-                     WHERE id=$1 AND user_id=$2`,
-                    [birth.reproduction_id, req.user.id]
-                ))
-        );
         res.json({ message: "Animal deleted successfully" });
     } catch (err) {
-        console.error(err);
+        if (!err.status) console.error(err);
         sendRouteError(res, err, "Failed to delete animal");
     }
 });
-
 module.exports = router;

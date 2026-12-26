@@ -65,7 +65,7 @@ router.get("/me", authMiddleware, async (req, res) => {
     const accountRevision = await getAccountRevision(req.user.clerkUserId, req);
     const preferences = await getUserPreferences(req.user.id);
 
-    res.json({
+    res.set("Cache-Control", "no-store").json({
         message: 'You are auth',
         user: { ...req.user, accountRevision },
         preferences,
@@ -75,6 +75,8 @@ router.get("/me", authMiddleware, async (req, res) => {
 router.get("/account-revision", async (req, res) => {
     const { userId } = getAuth(req);
     if (!userId) return res.sendStatus(401);
+    const expectedAccount = req.headers["x-barnbuddy-account"];
+    if (expectedAccount && expectedAccount !== userId) return res.sendStatus(409);
     res.set("Cache-Control", "no-store").json({ revision: await getAccountRevision(userId, req) });
 });
 

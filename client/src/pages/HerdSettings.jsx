@@ -277,7 +277,7 @@ export default function HerdSettings() {
       setMutation("save");
       setSaveError("");
       setSaveNotice("");
-      const response = await updateHerdRequest(selectedHerd.id, cleanForm(form));
+      const response = await updateHerdRequest(selectedHerd.id, { ...cleanForm(form), record_version: selectedHerd.record_version });
       const savedHerd = response.data;
       setHerds((current) => sortHerds(current.map((herd) => (String(herd.id) === String(savedHerd.id) ? savedHerd : herd))));
       chooseHerd(savedHerd);
@@ -370,7 +370,7 @@ export default function HerdSettings() {
     try {
       setMutation("delete");
       setDeleteError("");
-      const response = await deleteHerdRequest(herdToDelete.id);
+      const response = await deleteHerdRequest(herdToDelete.id, herdToDelete.record_version);
       const remainingHerds = herds.filter((herd) => String(herd.id) !== String(herdToDelete.id));
       const nextHerd = remainingHerds[Math.min(Math.max(currentIndex, 0), remainingHerds.length - 1)] || null;
       const movedAnimals = Number(response.data?.unassignedAnimals) || 0;
@@ -409,8 +409,8 @@ export default function HerdSettings() {
   const herdCountLabel = loadingHerds ? "Loading" : `${herds.length} ${herds.length === 1 ? "herd" : "herds"}`;
 
   return (
-    <div className="bb-livestock bb-settings min-h-dvh">
-      <SettingsHeader />
+    <div className="bb-livestock bb-settings min-h-dvh" data-account-draft={isDirty || isBusy}>
+      <SettingsHeader hasUnsavedChanges={isDirty} />
 
       <main className="bb-work-container pb-8">
         <div>

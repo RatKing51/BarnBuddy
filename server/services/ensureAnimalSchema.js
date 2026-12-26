@@ -22,6 +22,7 @@ async function ensureAnimalSchema() {
 
   await pool.query(`
     ALTER TABLE animals
+      ADD COLUMN IF NOT EXISTS record_version INTEGER NOT NULL DEFAULT 1,
       ADD COLUMN IF NOT EXISTS birth_weight DECIMAL(8,2),
       ADD COLUMN IF NOT EXISTS birth_notes TEXT,
       ADD COLUMN IF NOT EXISTS image_data BYTEA,
@@ -55,6 +56,7 @@ async function ensureAnimalSchema() {
     );
 
     ALTER TABLE weight_records
+      ADD COLUMN IF NOT EXISTS record_version INTEGER NOT NULL DEFAULT 1,
       ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
       ADD COLUMN IF NOT EXISTS animal_id INTEGER REFERENCES animals(id) ON DELETE CASCADE,
       ADD COLUMN IF NOT EXISTS recorded_date DATE DEFAULT CURRENT_DATE,

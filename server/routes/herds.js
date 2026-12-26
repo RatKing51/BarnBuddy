@@ -1,6 +1,17 @@
 const express = require("express");
 const pool = require("../data-source");
 const authMiddleware = require("../middleware/authMiddleware");
+const withTransaction = require("../utils/withTransaction");
+const { checkRecordVersion } = require("../utils/recordVersion");
+const { sendRouteError } = require("../utils/routeErrors");
+
+async function lockHerd(client, req) {
+    const result = await client.query(
+        "SELECT record_version FROM herds WHERE id=$1 AND user_id=$2 FOR UPDATE",
+        [req.params.id, req.user.id]
+    );
+    checkRecordVersion(result.rows[0], req.body?.record_version, "Herd");
+}
 
 const router = express.Router();
 
@@ -72,70 +83,42 @@ router.post("/", authMiddleware, async (req, res) => {
 
 // Update herd
 router.put("/:id", authMiddleware, async (req, res) => {
-    const herdId = req.params.id;
     const { name, description, location } = normalizeHerdInput(req.body);
     const validationError = validateHerdInput({ name, description, location });
     if (validationError) return res.status(400).json({ error: validationError });
 
     try {
-        const result = await pool.query(
-            "UPDATE herds SET name=$1, description=$2, location=$3 WHERE id=$4 AND user_id=$5 RETURNING *",
-            [name, description, location, herdId, req.user.id]
-        );
-
-        if (result.rows.length === 0) {
-            return res.status(404).json({ error: "Herd not found or not authorized" });
-        }
-
+        const result = await withTransaction(async client => {
+            await lockHerd(client, req);
+            return client.query(
+                `UPDATE herds SET name=$1, description=$2, location=$3, record_version=record_version+1
+                 WHERE id=$4 AND user_id=$5 RETURNING *`,
+                [name, description, location, req.params.id, req.user.id]
+            );
+        });
         res.json(result.rows[0]);
     } catch (err) {
-        console.error(err);
-        res.status(500).json({ error: "Failed to update herd"})
+        sendRouteError(res, err, "Failed to update herd");
     }
-})
+});
 
 // Delete a herd
 router.delete("/:id", authMiddleware, async (req, res) => {
-    const herdId = req.params.id;
-    const client = await pool.connect();
-
     try {
-        await client.query("BEGIN");
-
-        const herdCheck = await client.query(
-            "SELECT * FROM herds WHERE id=$1 AND user_id=$2",
-            [herdId, req.user.id]
-        );
-
-        if (herdCheck.rows.length === 0){
-            await client.query("ROLLBACK");
-            return res.status(404).json({ error: "Herd not found or not authorized" });
-        }
-
-        const movedAnimals = await client.query(
-            "UPDATE animals SET herd_id=NULL WHERE herd_id=$1 AND user_id=$2 RETURNING id",
-            [herdId, req.user.id]
-        );
-
-        const result = await client.query(
-            "DELETE FROM herds WHERE id=$1 AND user_id=$2 RETURNING *",
-            [herdId, req.user.id]
-        );
-
-        await client.query("COMMIT");
-
-        res.json({
-            message: "Herd deleted successfully",
-            herd: result.rows[0],
-            unassignedAnimals: movedAnimals.rowCount,
+        const result = await withTransaction(async client => {
+            await lockHerd(client, req);
+            const params = [req.params.id, req.user.id];
+            const moved = await client.query(
+                "UPDATE animals SET herd_id=NULL, record_version=record_version+1 WHERE herd_id=$1 AND user_id=$2",
+                params
+            );
+            const deleted = await client.query("DELETE FROM herds WHERE id=$1 AND user_id=$2 RETURNING *", params);
+            return { herd: deleted.rows[0], unassignedAnimals: moved.rowCount };
         });
+        res.json({ message: "Herd deleted successfully", ...result });
     } catch (error) {
-        await client.query("ROLLBACK");
-        console.error(error);
-        res.status(500).json({ error: "Failed to delete herd" });
-    } finally {
-        client.release();
+        sendRouteError(res, error, "Failed to delete herd");
     }
-})
+});
 
 module.exports = router;

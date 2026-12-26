@@ -3,6 +3,7 @@ import { toast } from "react-toastify";
 import * as weightRecordsAPI from "../api/weightRecords";
 import { SkeletonBlock } from "./LoadingSpinner";
 import { getAnimalByID } from "../api/animal";
+import { useSaveQueue } from "../hooks/useSaveQueue";
 import { getAnimalIdentifiers } from "../utils/animalCare";
 import { getTodayDate } from "../utils/date";
 import { MobileIcon, MobileRow, MobileSheet } from "./MobileDashboard";
@@ -25,6 +26,7 @@ function weightInUnit(record, unit) {
 function normalizeRecord(record) {
   return {
     id: record.id,
+    record_version: record.record_version,
     recorded_date: record.recorded_date ? record.recorded_date.slice(0, 10) : getTodayDate(),
     weight: record.weight === null || record.weight === undefined ? "" : String(record.weight),
     unit: record.unit || "lb",
@@ -238,6 +240,8 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
   const [deletingId, setDeletingId] = useState(null);
   const [saveStatus, setSaveStatus] = useState("idle");
   const signatures = useRef(new Map());
+  const savedVersions = useRef(new Map());
+  const enqueue = useSaveQueue();
   const createPending = useRef(false);
   const openEditorButton = useRef(null);
   const weightInput = useRef(null);
@@ -260,6 +264,7 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
         if (cancelled) return;
         const nextRecords = (Array.isArray(res.data) ? res.data : []).map(normalizeRecord);
         setRecords(nextRecords);
+        savedVersions.current = new Map(nextRecords.map(record => [record.id, record.record_version]));
         signatures.current = new Map(
           nextRecords.map((record) => [record.id, JSON.stringify(getRecordPayload(record))])
         );
@@ -403,7 +408,11 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
     }
   };
 
-  const saveRecord = async (record) => {
+  const saveRecord = (record) => {
+    return enqueue(() => saveRecordInOrder(record));
+  };
+
+  const saveRecordInOrder = async (record) => {
     const signature = JSON.stringify(getRecordPayload(record));
     if (signature === signatures.current.get(record.id)) return;
 
@@ -416,10 +425,16 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
     try {
       setSavingId(record.id);
       setSaveStatus("saving");
-      const res = await weightRecordsAPI.updateWeightRecord(animal.id, record.id, getRecordPayload(record));
+      const res = await weightRecordsAPI.updateWeightRecord(animal.id, record.id, {
+        ...getRecordPayload(record),
+        record_version: savedVersions.current.get(record.id) ?? record.record_version,
+      });
       const savedRecord = normalizeRecord(res.data.record);
+      savedVersions.current.set(record.id, savedRecord.record_version);
       signatures.current.set(savedRecord.id, JSON.stringify(getRecordPayload(savedRecord)));
-      setRecords((current) => current.map((item) => (item.id === savedRecord.id ? savedRecord : item)));
+      setRecords(current => current.map(item =>
+        item.id === savedRecord.id && JSON.stringify(getRecordPayload(item)) === signature ? savedRecord : item
+      ));
       handleAnimalResponse(res);
       markSaved();
     } catch (err) {
@@ -431,19 +446,23 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
     }
   };
 
-  const deleteRecord = async (recordId) => {
+  const deleteRecord = async ({ id: recordId, record_version }) => {
     if (!window.confirm("Delete this weight record?")) return;
 
     try {
       setDeletingId(recordId);
-      const res = await weightRecordsAPI.deleteWeightRecord(animal.id, recordId);
+      const res = await enqueue(() => weightRecordsAPI.deleteWeightRecord(
+        animal.id, recordId, savedVersions.current.get(recordId) ?? record_version
+      ));
+      if (!res) return;
+      savedVersions.current.delete(recordId);
       signatures.current.delete(recordId);
       setRecords((current) => current.filter((record) => record.id !== recordId));
       handleAnimalResponse(res);
       toast.success("Weight record deleted");
     } catch (err) {
       console.error("Error deleting weight record:", err);
-      toast.error("Failed to delete weight record");
+      toast.error(err.response?.data?.error || "Failed to delete weight record");
     } finally {
       setDeletingId(null);
     }
@@ -660,7 +679,7 @@ export default function WeightRecords({ animal, onAnimalSaved, openEntryKey, pri
                     <td className="bb-cell-wide px-3 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => deleteRecord(record.id)}
+                        onClick={() => deleteRecord(record)}
                         disabled={deletingId === record.id}
                         className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:cursor-wait disabled:opacity-60"
                       >

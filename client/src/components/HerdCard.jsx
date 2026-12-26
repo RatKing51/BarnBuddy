@@ -13,7 +13,7 @@ export default function HerdCard({ herd, onRefresh }) {
     if (saving) return;
     setSaving(true);
     try {
-      await updateHerd(herd.id, { name, location, description });
+      await updateHerd(herd.id, { name, location, description, record_version: herd.record_version });
       onRefresh();
     } finally {
       setSaving(false);
@@ -25,7 +25,7 @@ export default function HerdCard({ herd, onRefresh }) {
     if (!window.confirm("Delete this herd? This cannot be undone.")) return;
     setDeleting(true);
     try {
-      await deleteHerd(herd.id);
+      await deleteHerd(herd.id, herd.record_version);
       toast.success(`${herd.name || "Herd"} deleted.`);
       onRefresh();
     } catch (err) {

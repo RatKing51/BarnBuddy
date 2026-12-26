@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useOutletContext } from "react-router";
+import { Link, useNavigate, useOutletContext } from "react-router";
 import { toast } from "react-toastify";
 import { getAnimalsForUser } from "../api/animal";
 import {
@@ -883,6 +883,7 @@ export default function FfaProjects() {
       <header className="bb-workbar print:hidden">
         <div className="bb-work-container bb-workbar-row">
           <div className="bb-work-actions">
+            <Link className="bb-work-brand" to="/" aria-label="BarnBuddy home"><span>Barn</span>Buddy.</Link>
             <button type="button" onClick={() => navigate("/dashboard")} className="bb-action">← Dashboard</button>
           </div>
           <div className="bb-work-actions print:hidden">

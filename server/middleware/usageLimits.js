@@ -21,9 +21,12 @@ function getRequestPath(req) {
 }
 
 function getUsageLimit(req) {
-  if (String(req.method || "").toUpperCase() !== "POST") return null;
-
+  const method = String(req.method || "").toUpperCase();
   const path = getRequestPath(req);
+  if (method === "PUT" && /^\/api\/animals\/[^/]+\/?$/i.test(path) && req.body?.weight_record_date) {
+    return { group: "record-create", policies: RECORD_CREATION_POLICIES };
+  }
+  if (method !== "POST") return null;
   if (/^\/api\/import-assistant\/extract\/?$/i.test(path)) {
     const isPremium = req.user?.subscription?.isPremium === true;
     return {

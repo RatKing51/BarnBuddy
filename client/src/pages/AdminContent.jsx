@@ -1,5 +1,6 @@
 import '../styles/admin.css'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'react-toastify'
 import { API_BASE_URL, API_URL } from '../config/env'
 import { useAuth } from '../context/AuthContext'
@@ -1282,7 +1283,9 @@ export default function AdminContent() {
     <main className="admin-page min-h-screen overflow-x-hidden bg-[#070b16] text-white">
       <div className="admin-layout">
         <aside className="admin-rail">
-          <div className="admin-brand">BarnBuddy <span>Admin</span></div>
+          <Link className="admin-brand" to="/" aria-label="BarnBuddy home" reloadDocument={hasUnsavedChanges}>
+            BarnBuddy <span>Admin</span>
+          </Link>
           <div className="lg:hidden">
             <label htmlFor="admin-mobile-section" className="sr-only">
               Admin workspace

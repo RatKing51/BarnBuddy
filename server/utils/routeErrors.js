@@ -26,6 +26,7 @@ function getClientError(error) {
 }
 
 function sendRouteError(res, error, fallbackMessage) {
+  if (error?.code === "STALE_RECORD") return res.status(409).json({ code: error.code, error: error.message });
   const clientError = getClientError(error);
   if (clientError) return res.status(clientError.status).json({ error: clientError.message });
   return res.status(500).json({ error: fallbackMessage });

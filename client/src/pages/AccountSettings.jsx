@@ -390,7 +390,7 @@ export default function AccountSettings() {
               </div>
             </section>
 
-            <section className="bb-record-panel p-6">
+            <section className="bb-record-panel p-6" data-account-draft={savingPreferences || savingNewsletter}>
               <h2 className="text-xl font-semibold text-white">Preferences</h2>
               {loadingPreferences && <p role="status" className="mt-2 bb-work-muted">Loading preferences…</p>}
 

@@ -4,7 +4,7 @@ export const LIVE_REFRESH_INTERVAL_MS = 10_000;
 
 export function useLiveRefresh(
   refresh,
-  { enabled = true, intervalMs = LIVE_REFRESH_INTERVAL_MS } = {}
+  { enabled = true, intervalMs = LIVE_REFRESH_INTERVAL_MS, wakeEvent } = {}
 ) {
   const refreshRef = useRef(refresh);
 
@@ -17,14 +17,23 @@ export function useLiveRefresh(
 
     let inFlight = false;
     let cancelled = false;
+    let queued = false;
 
     async function runRefresh() {
-      if (cancelled || inFlight || document.visibilityState === "hidden") return;
+      if (cancelled || document.visibilityState === "hidden") return;
+      if (inFlight) {
+        queued = true;
+        return;
+      }
       inFlight = true;
       try {
         await refreshRef.current?.();
       } finally {
         inFlight = false;
+        if (queued && !cancelled) {
+          queued = false;
+          runRefresh();
+        }
       }
     }
 
@@ -36,6 +45,8 @@ export function useLiveRefresh(
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", runRefresh);
     window.addEventListener("online", runRefresh);
+    window.addEventListener("pageshow", runRefresh);
+    if (wakeEvent) window.addEventListener(wakeEvent, runRefresh);
 
     return () => {
       cancelled = true;
@@ -43,6 +54,8 @@ export function useLiveRefresh(
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", runRefresh);
       window.removeEventListener("online", runRefresh);
+      window.removeEventListener("pageshow", runRefresh);
+      if (wakeEvent) window.removeEventListener(wakeEvent, runRefresh);
     };
-  }, [enabled, intervalMs]);
+  }, [enabled, intervalMs, wakeEvent]);
 }

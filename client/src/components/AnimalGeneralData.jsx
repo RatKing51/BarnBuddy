@@ -1,10 +1,10 @@
 import { updateAnimal, deleteAnimal, uploadAnimalImage, removeAnimalImage } from "../api/animal";
 import * as vaccinationsAPI from "../api/vaccinations";
 import * as vetVisitsAPI from "../api/vetVisits";
-import { createWeightRecord } from "../api/weightRecords";
 import React, { useState, useEffect, useRef } from "react";
 import { toast } from "react-toastify";
 import { useAuth } from "../context/AuthContext";
+import { useSaveQueue } from "../hooks/useSaveQueue";
 import { usePreferences } from "../context/PreferencesContext";
 import { API_URL } from "../config/env";
 import { ANIMAL_TYPES, SEX_OPTIONS_BY_SPECIES } from "../config/animalTypes";
@@ -169,6 +169,8 @@ export default function AnimalGeneralData({
   const [saveStatus, setSaveStatus] = useState("idle");
   const lastSavedAnimalSignature = useRef("");
   const lastSavedAnimalData = useRef(null);
+  const savedVersion = useRef(null);
+  const enqueue = useSaveQueue();
   const saveStatusTimer = useRef(null);
   const hydratedAnimalIdRef = useRef(null);
   const currentAnimalIdRef = useRef(null);
@@ -245,6 +247,7 @@ export default function AnimalGeneralData({
       deceased_notes: animal.status === "deceased" ? animal.deceased_notes || null : null,
     };
     lastSavedAnimalData.current = savedAnimalData;
+    savedVersion.current = animal.record_version;
     lastSavedAnimalSignature.current = JSON.stringify(savedAnimalData);
     setImageUrl(animal.has_image ? "stored" : "");
   }, [animal]);
@@ -479,49 +482,37 @@ export default function AnimalGeneralData({
     };
   }
 
-  async function saveAnimal(updatedData = {}) {
-    if (!animal) return;
+  function saveAnimal(updatedData = {}) {
+    if (!animal || !animalId) return false;
     const payload = animalPayload(updatedData);
     const signature = JSON.stringify(payload);
 
-    if (signature === lastSavedAnimalSignature.current) return;
-    const savingAnimalId = animalId;
-    const shouldCreateWeightRecord = hasWeightChanged(lastSavedAnimalData.current?.weight, payload.weight);
-
-    try {
+    // Consecutive blurs often happen before the first request returns. Use
+    // the version from our preceding save, never a newer copy from a poll.
+    return enqueue(async () => {
+      if (signature === lastSavedAnimalSignature.current) return true;
+      if (saveStatusTimer.current) clearTimeout(saveStatusTimer.current);
       setSaveStatus("saving");
-      const res = await updateAnimal(payload, animalId);
-      let savedAnimal = res.data || { ...animal, ...payload, id: animalId };
-
-      if (shouldCreateWeightRecord) {
-        try {
-          const weightRes = await createWeightRecord(animalId, {
-            recorded_date: getTodayDate(),
-            weight: payload.weight,
-            unit: "lb",
-            notes: "Logged from General weight field",
-          });
-          savedAnimal = weightRes.data?.animal || savedAnimal;
-        } catch (weightErr) {
-          console.error("Failed to add weight history record:", weightErr.response?.data || weightErr.message);
-          toast.warning(weightErr.response?.data?.error || "Animal saved, but weight history was not added.");
-        }
+      try {
+        const { data } = await updateAnimal({
+          ...payload,
+          record_version: savedVersion.current,
+          weight_record_date: hasWeightChanged(lastSavedAnimalData.current?.weight, payload.weight)
+            ? getTodayDate() : undefined,
+        }, animalId);
+        savedVersion.current = data.record_version;
+        lastSavedAnimalData.current = payload;
+        lastSavedAnimalSignature.current = signature;
+        onAnimalSaved?.(data);
+        markSaved();
+        return true;
+      } catch (err) {
+        setSaveStatus("error");
+        toast.error(err.response?.data?.error || "Failed to save animal data!");
+        return false;
       }
-
-      lastSavedAnimalData.current = payload;
-      lastSavedAnimalSignature.current = signature;
-      onAnimalSaved?.(savedAnimal);
-      if (String(currentAnimalIdRef.current) !== String(savingAnimalId)) return;
-      markSaved();
-    } catch (err) {
-      setSaveStatus("idle");
-      console.error("Failed to update animal:", err.response?.data || err.message);
-      toast.error(err.response?.data?.error || "Failed to save animal data!");
-    }
+    });
   }
-
-
-
   const upcomingQuickDates = isInactiveLifecycleStatus(status)
     ? []
     : [...upcomingVaccinations, ...upcomingVetVisitDates].sort(
@@ -694,7 +685,7 @@ export default function AnimalGeneralData({
 
     try {
       setIsDeletingAnimal(true);
-      await deleteAnimal(animal.id);
+      if (!await enqueue(() => deleteAnimal(animal.id, savedVersion.current))) return;
       toast.success(`${deletedAnimalName} deleted.`);
 
       setSelectedAnimal(null);
@@ -716,7 +707,7 @@ export default function AnimalGeneralData({
       onAnimalDeleted?.(animal.id);
     } catch (err) {
       console.error("Failed to delete animal:", err.response?.data || err.message);
-      toast.error("Failed to delete animal!");
+      toast.error(err.response?.data?.error || "Failed to delete animal!");
     } finally {
       setIsDeletingAnimal(false);
     }
@@ -895,7 +886,7 @@ export default function AnimalGeneralData({
             <span className={`rounded-lg px-3 py-1 text-xs font-semibold ${
               saveStatus === "saved" ? "bg-emerald-500/15 text-emerald-200" : "bg-gray-700 text-gray-300"
             }`}>
-              {saveStatus === "saving" ? "Saving..." : saveStatus === "saved" ? "Saved" : "Auto-saves"}
+              {saveStatus === "saving" ? "Saving..." : saveStatus === "error" ? "Not saved" : saveStatus === "saved" ? "Saved" : "Auto-saves"}
             </span>
           </div>
         </div>
@@ -1092,7 +1083,8 @@ export default function AnimalGeneralData({
                 setHerdId(newHerdId);
 
                 // Save the animal first
-                await saveAnimal({ herd_id: newHerdId === "unassigned" ? null : newHerdId });
+                const saved = await saveAnimal({ herd_id: newHerdId === "unassigned" ? null : newHerdId });
+                if (!saved) return;
 
                 // If the new herd doesn't match the current selected herd in the dashboard, clear selection
                 if (
@@ -1141,7 +1133,7 @@ export default function AnimalGeneralData({
                   await saveAnimal({
                     status: nextStatus,
                     deceased_date: nextStatus === "deceased" ? deceasedDate || defaultDate : null,
-                    deceased_notes: nextStatus === "deceased" ? deceasedNotes : null,
+                    deceased_notes: nextStatus === "deceased" ? deceasedNotes || null : null,
                   });
                 }}
                 className="w-full bg-gray-700 text-gray-100 border border-gray-600 rounded-lg px-3 py-2"

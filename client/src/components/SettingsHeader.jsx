@@ -9,7 +9,7 @@ const settingsLinks = [
   { to: "/settings/import-assistant", label: "Import Assistant", mobileLabel: "Import" },
 ];
 
-export default function SettingsHeader() {
+export default function SettingsHeader({ hasUnsavedChanges = false }) {
   const location = useLocation();
   const { subscription } = useAuth();
 
@@ -17,7 +17,7 @@ export default function SettingsHeader() {
     <header className="bb-workbar">
       <div className="bb-work-container">
         <div className="bb-workbar-row">
-          <Link to="/dashboard" aria-label="BarnBuddy dashboard" className="bb-work-brand"><span>Barn</span>Buddy.</Link>
+          <Link to="/" aria-label="BarnBuddy home" className="bb-work-brand" reloadDocument={hasUnsavedChanges}><span>Barn</span>Buddy.</Link>
           <div className="bb-work-actions">
             <PremiumExpiryBadge subscription={subscription} />
             <Link to="/dashboard" className="bb-action">Dashboard</Link>

@@ -9,6 +9,7 @@ import { getReproductionDefaults } from "../config/animalTypes";
 import { getAnimalDisplayName } from "../utils/animalLabel";
 import { getTodayDate } from "../utils/date";
 import { SkeletonBlock } from "./LoadingSpinner";
+import { useSaveQueue } from "../hooks/useSaveQueue";
 
 function formatDate(value) {
   return value ? String(value).slice(0, 10) : "";
@@ -231,8 +232,8 @@ export default function PremiumRecords({
   const [vetVisits, setVetVisits] = useState([]);
   const [selectedReproduction, setSelectedReproduction] = useState(null);
   const [selectedFinance, setSelectedFinance] = useState(null);
-  const [animalDamId, setAnimalDamId] = useState("");
-  const [animalSireId, setAnimalSireId] = useState("");
+  const [animalDamId, setAnimalDamId] = useState(String(animal?.dam_id ?? ""));
+  const [animalSireId, setAnimalSireId] = useState(String(animal?.sire_id ?? ""));
   const [newOffspring, setNewOffspring] = useState({
     name: "",
     tag_id: "",
@@ -250,34 +251,11 @@ export default function PremiumRecords({
   const [saveStatus, setSaveStatus] = useState("idle");
   const lastReproductionSignatures = useRef(new Map());
   const lastFinanceSignatures = useRef(new Map());
-  const lastAnimalParentSignature = useRef("");
+  // Dashboard keys this form by animal. Keep the original profile until
+  // our own save succeeds so a late response cannot replace a newer edit.
+  const parentProfile = useRef(animal);
+  const enqueue = useSaveQueue();
   const saveStatusTimer = useRef(null);
-
-  useEffect(() => {
-    setAnimalDamId(animal?.dam_id ? String(animal.dam_id) : "");
-    setAnimalSireId(animal?.sire_id ? String(animal.sire_id) : "");
-    if (animal?.id) {
-      lastAnimalParentSignature.current = JSON.stringify({
-        herd_id: animal.herd_id === null || animal.herd_id === undefined ? null : animal.herd_id,
-        name: animal.name || "",
-        species: animal.species || "",
-        sex: animal.sex || "",
-        birthdate: animal.birthdate ? formatDate(animal.birthdate) : null,
-        age: animal.age ?? "",
-        comments: animal.comments || "",
-        weight: animal.weight || "",
-        behavior: animal.behavior || "",
-        tag_id: animal.tag_id || "",
-        image_url: animal.image_url || null,
-        status: animal.status || "active",
-        deceased_date: animal.deceased_date ? formatDate(animal.deceased_date) : null,
-        deceased_notes: animal.deceased_notes || null,
-        dam_id: animal.dam_id || null,
-        sire_id: animal.sire_id || null,
-      });
-    }
-  }, [animal]);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -565,42 +543,38 @@ export default function PremiumRecords({
       console.error(err);
     }
   };
-  const saveAnimalParents = async () => {
-    if (!animal?.id) return;
-
+  const saveAnimalParents = () => enqueue(async () => {
+    const previous = parentProfile.current;
+    if (!previous?.id || (String(previous.dam_id ?? "") === animalDamId &&
+      String(previous.sire_id ?? "") === animalSireId)) return;
     try {
-      const payload = {
-        herd_id: animal.herd_id === null || animal.herd_id === undefined ? null : animal.herd_id,
-        name: animal.name || "",
-        species: animal.species || "",
-        sex: animal.sex || "",
-        birthdate: animal.birthdate ? formatDate(animal.birthdate) : null,
-        age: animal.age ?? "",
-        comments: animal.comments || "",
-        weight: animal.weight || "",
-        behavior: animal.behavior || "",
-        tag_id: animal.tag_id || "",
-        image_url: animal.image_url || null,
-        status: animal.status || "active",
-        deceased_date: animal.deceased_date ? formatDate(animal.deceased_date) : null,
-        deceased_notes: animal.deceased_notes || null,
+      setSaveStatus("saving");
+      const res = await updateAnimal({
+        herd_id: previous.herd_id,
+        name: previous.name,
+        species: previous.species,
+        sex: previous.sex,
+        birthdate: formatDate(previous.birthdate) || null,
+        age: previous.age,
+        comments: previous.comments,
+        weight: previous.weight,
+        behavior: previous.behavior,
+        tag_id: previous.tag_id,
+        status: previous.status,
+        deceased_date: formatDate(previous.deceased_date) || null,
+        deceased_notes: previous.deceased_notes,
         dam_id: animalDamId || null,
         sire_id: animalSireId || null,
-      };
-      const signature = JSON.stringify(payload);
-      if (signature === lastAnimalParentSignature.current) return;
-
-      setSaveStatus("saving");
-      const res = await updateAnimal(payload, animal.id);
-      lastAnimalParentSignature.current = signature;
+        record_version: previous.record_version,
+      }, previous.id);
+      parentProfile.current = res.data;
       onAnimalSaved?.(res.data);
       markSaved();
     } catch (err) {
       setSaveStatus("idle");
-      console.error(err);
       toast.error(err.response?.data?.error || "Failed to save animal parents.");
     }
-  };
+  });
   const addOffspring = async () => {
     if (!selectedReproduction?.id || addingOffspring) return;
 
@@ -672,7 +646,7 @@ export default function PremiumRecords({
     try {
       setRemovingOffspringId(birth.id);
       if (birth.offspring_id) {
-        await deleteAnimal(birth.offspring_id);
+        await deleteAnimal(birth.offspring_id, birth.offspring_version);
         onAnimalDeleted?.(birth.offspring_id);
       } else {
         await birthsAPI.deleteBirth(birth.id);
@@ -693,7 +667,7 @@ export default function PremiumRecords({
       toast.success(birth.offspring_id ? "Offspring animal deleted." : "Stale offspring link removed.");
     } catch (err) {
       console.error(err);
-      toast.error("Failed to remove offspring.");
+      toast.error(err.response?.data?.error || "Failed to remove offspring.");
     } finally {
       setRemovingOffspringId(null);
     }

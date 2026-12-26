@@ -10,7 +10,8 @@
   min-height: 100dvh; background: #101d32; color: #e6edf7;
   border-right: 1px solid #39465a; color-scheme: dark;
 }
-.admin-brand { padding: .85rem 1rem; border-bottom: 1px solid #35445b; font-size: 1.12rem; font-weight: 720 }
+.admin-brand { display: block; padding: .85rem 1rem; border-bottom: 1px solid #35445b; font-size: 1.12rem; font-weight: 720 }
+.admin-brand:focus-visible { outline: 2px solid #69acff; outline-offset: -2px }
 .admin-brand span { color: #a7bbd2; font-size: .8rem; font-weight: 500 }
 .admin-nav { padding-block: .4rem 1rem }
 .admin-nav-group { margin: .8rem .9rem .2rem; color: #a4b6ce; font-size: .66rem; font-weight: 650; text-transform: uppercase; letter-spacing: .08em }
@@ -71,7 +72,7 @@
 @media (max-width: 1023px) {
   .admin-page .admin-layout { display: block }
   .admin-rail { position: static; min-height: 0; max-height: none; display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .45rem .75rem }
-  .admin-brand { padding: 0; border: 0 }
+  .admin-brand { padding: .5rem 0; border: 0 }
   .admin-rail select { max-width: 50vw }
   .admin-work .admin-command-bar { position: static }
   .admin-toolbar-actions { flex-wrap: wrap }

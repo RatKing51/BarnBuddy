@@ -219,6 +219,13 @@ async function authMiddleware(req, res, next) {
             return res.status(401).json({ message: "Not authenticated" });
         }
 
+        // The header can only reject a mismatched request. Identity still
+        // comes from Clerk, even if the active tab changed during getToken().
+        const expectedAccount = req.headers?.["x-barnbuddy-account"];
+        if (expectedAccount && expectedAccount !== authenticatedUserId) {
+            return res.status(409).json({ error: "The active account changed. Reload before continuing." });
+        }
+
         const premiumPlanCandidates = readEnvList("CLERK_PREMIUM_PLAN_SLUG", ["premium", "pro"]);
         const premiumPlanIdCandidates = readEnvList("CLERK_PREMIUM_PLAN_ID");
         const premiumFeatureCandidates = readEnvList("CLERK_PREMIUM_FEATURE_SLUG", ["premium_access"]);

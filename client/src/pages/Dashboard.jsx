@@ -476,7 +476,9 @@ export default function Dashboard() {
     if (!linkedAnimalId) return undefined;
     let cancelled = false;
     getAnimalByID(linkedAnimalId).then(({ data }) => {
-      if (!cancelled) setSelectedAnimal(data);
+      if (!cancelled) setSelectedAnimal(current =>
+        current?.id === data.id && current.record_version > data.record_version ? current : data
+      );
     }).catch(error => {
       if (cancelled) return;
       toast.error(error.response?.status === 404 ? "Animal not found or unavailable." : "Failed to open animal profile.");
@@ -699,11 +701,12 @@ export default function Dashboard() {
 
       const exists = current.some((animal) => animal.id === updatedAnimal.id);
       if (!exists) return [updatedAnimal, ...current];
-      return current.map((animal) => (animal.id === updatedAnimal.id ? updatedAnimal : animal));
+      return current.map(animal => animal.id !== updatedAnimal.id || animal.record_version > updatedAnimal.record_version
+        ? animal : updatedAnimal);
     });
 
     setSelectedAnimal((current) => {
-      if (current?.id !== updatedAnimal.id) return current;
+      if (current?.id !== updatedAnimal.id || current.record_version > updatedAnimal.record_version) return current;
       return updatedAnimal;
     });
     if (selectedAnimal?.id === updatedAnimal.id && !animalBelongsToCurrentHerd(updatedAnimal)) returnFromAnimal();
@@ -1134,7 +1137,7 @@ export default function Dashboard() {
               </>
             ) : (
               <>
-                <Link className="bb-mobile-wordmark" to={viewPath("general")} aria-label="BarnBuddy home">
+                <Link className="bb-mobile-wordmark" to="/" aria-label="BarnBuddy home">
                   <img src="/barnbuddy-wordmark-dark.svg" alt="" width="116" height="27" />
                   <img src="/barnbuddy-wordmark-light.svg" alt="" width="116" height="27" />
                 </Link>
