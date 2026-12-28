@@ -34,6 +34,7 @@ export function getSiteAssetUrl(filename) {
 export function resolveSiteImageUrl(value, fallbackFilename = "bblogo.png") {
   const source = String(value || "").trim();
   if (!source) return getSiteAssetUrl(fallbackFilename);
+  if (/^\/product-previews\/[a-z0-9-]+\.png$/i.test(source)) return source;
   if (/^(?:https?:|data:|blob:)/i.test(source)) return source;
   if (source.startsWith("/api/site-content/assets/") && import.meta.env.DEV && !publicR2BaseUrl) {
     return getSiteAssetUrl(source.split("/").pop());

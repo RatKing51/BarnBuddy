@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const pool = require("../data-source");
 const env = require("../config/env");
 const { ensureAppSchema } = require("./ensureAppSchema");
+const { portion } = require("./barnRoutines");
 const { sendEmail, escapeHtml } = require("./emailService");
 const { ensureSchema: ensureUserSchema } = require("./clerkUserSync");
 const { getUserFfaAccess, resolvePremiumAccess } = require("./ffaChapterService");
@@ -308,6 +309,35 @@ async function collectFeedReminders(userId, windowDays) {
   }));
 }
 
+async function collectSupplyReminders(userId, windowDays) {
+  if (!(await tableExists("barn_routines"))) return [];
+  const { rows } = await pool.query(
+    `SELECT r.id,r.herd_id,r.details,h.name,i.quantity,
+       (SELECT count(*) FROM barn_completions c WHERE c.routine_id=r.id AND c.work_date=CURRENT_DATE
+          AND c.done AND (r.details->'times') ? c.slot) AS checked
+     FROM barn_routines r JOIN inventory_records i ON i.id=r.inventory_id AND i.user_id=r.user_id
+       LEFT JOIN herds h ON h.id=r.herd_id
+     WHERE r.user_id=$1 AND r.kind='feed'`, [userId]);
+  if (!rows.length) return [];
+  const animals = await pool.query(
+    "SELECT id,herd_id FROM animals WHERE user_id=$1 AND status NOT IN ('archived','deceased')", [userId]);
+  return rows.flatMap(row => {
+    const { perMeal } = portion(row.details, animals.rows.filter(a => a.herd_id === row.herd_id));
+    if (!perMeal) return [];
+    const meals = Math.floor(Math.round(row.quantity * 100) / Math.round(perMeal * 100));
+    const days = Math.floor((meals + Number(row.checked)) / row.details.times.length);
+    if (days > windowDays) return [];
+    const due = new Date();
+    due.setDate(due.getDate() + days);
+    const day = due.toLocaleDateString("sv-SE");
+    return [{
+      key: reminderKey(["supply", row.id, day]), type: "Feed",
+      title: "Restock " + row.details.title + " (estimated)", subject: row.name || "Unassigned",
+      ...reminderForDate(day),
+    }];
+  });
+}
+
 async function previewUserReminders(userId) {
   const user = await getReminderUser(userId);
   if (!user) {
@@ -321,6 +351,7 @@ async function previewUserReminders(userId) {
     collectVetVisitReminders(userId, windowDays),
     collectReproductionReminders(userId, windowDays),
     collectFeedReminders(userId, windowDays),
+    collectSupplyReminders(userId, windowDays),
   ]);
   const items = groups.flat().sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 

@@ -3,6 +3,10 @@ const pool = require("../data-source");
 const writeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 const routeLabels = [
+  [/^\/api\/routines\/[^/]+\/[^/]+\/check$/, "updated a chore checklist"],
+  [/^\/api\/routines\/[^/]+\/[^/]+\/purchase$/, "restocked feed"],
+  [/^\/api\/routines\/[^/]+\/[^/]+\/labor$/, "logged SAE time"],
+  [/^\/api\/routines\//, "changed a barn routine"],
   [/^\/api\/animals\/dashboard\/bootstrap$/, "loaded dashboard"],
   [/^\/api\/animals\/unassigned$/, "viewed unassigned animals"],
   [/^\/api\/animals\/([^/]+)\/weight-records$/, "added weight record"],
@@ -116,6 +120,7 @@ function shouldLogRequest(req, statusCode) {
 
   const path = normalizePath(req.originalUrl);
   if (path.startsWith("/api/site-content/admin")) return false;
+  if (/^\/api\/routines\/[^/]+\/sheet$/.test(path)) return false;
 
   return true;
 }

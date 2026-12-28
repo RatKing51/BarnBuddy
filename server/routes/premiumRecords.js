@@ -464,7 +464,7 @@ router.get("/inventory/herd/:herdId", authMiddleware, async (req, res) => {
     }
 
     const result = await pool.query(
-      `SELECT *
+      `SELECT *, EXISTS(SELECT FROM barn_routines WHERE inventory_id=inventory_records.id) AS planned
        FROM inventory_records
        WHERE user_id = $1
          AND ${herdId === "unassigned" ? "herd_id IS NULL" : "herd_id = $2"}
@@ -548,6 +548,8 @@ router.put("/inventory/:id", authMiddleware, async (req, res) => {
            notes = $12,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $13 AND user_id = $14
+         AND (NOT EXISTS (SELECT FROM barn_routines WHERE inventory_id=inventory_records.id)
+              OR (herd_id IS NOT DISTINCT FROM $1 AND item_name=$2 AND category=$3 AND unit=$5 AND quantity=$15))
        RETURNING *`,
       [
         item.herdId,
@@ -564,10 +566,11 @@ router.put("/inventory/:id", authMiddleware, async (req, res) => {
         item.notes,
         req.params.id,
         req.user.id,
+        req.body.previousQuantity ?? null,
       ]
     );
 
-    if (result.rowCount === 0) return res.status(404).json({ error: "Inventory item not found" });
+    if (result.rowCount === 0) return res.status(409).json({ error: "Inventory changed. Reload it or edit the linked plan in Feed." });
     res.json(result.rows[0]);
   } catch (err) {
     console.error(err);
@@ -581,11 +584,12 @@ router.delete("/inventory/:id", authMiddleware, async (req, res) => {
   try {
     await ensurePremiumSchema();
     const result = await pool.query(
-      "DELETE FROM inventory_records WHERE id = $1 AND user_id = $2 RETURNING id",
+      `DELETE FROM inventory_records WHERE id = $1 AND user_id = $2
+         AND NOT EXISTS (SELECT FROM barn_routines WHERE inventory_id=inventory_records.id) RETURNING id`,
       [req.params.id, req.user.id]
     );
 
-    if (result.rowCount === 0) return res.status(404).json({ error: "Inventory item not found" });
+    if (result.rowCount === 0) return res.status(409).json({ error: "Item unavailable. Remove any linked feed plan first." });
     res.json({ message: "Inventory item deleted" });
   } catch (err) {
     console.error(err);

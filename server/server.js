@@ -77,6 +77,7 @@ app.use("/auth", authRoutes);
 app.use("/contact", contactRoutes);
 app.use("/api/reproductions", reproductionRoutes);
 app.use("/api/premium-records", premiumRecordRoutes);
+app.use("/api/routines", require("./routes/routines"));
 app.use("/api/births", birthRoutes);
 
 app.use((req, res) => {

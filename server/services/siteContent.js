@@ -1,7 +1,46 @@
 const pool = require("../data-source");
 
+const winterUpdate = {
+  id: "winter-chores-and-feed-planner",
+  title: "Chores, Vacation Mode and Feed Planner are here",
+  date: "2026-12-28",
+  category: "Updates",
+  excerpt: "Leave a clear checklist for the person covering your barn this winter and work out how many bags of feed will last until your next trip to town.",
+  body: `“Give Clover one scoop from the blue bin.” That sounds perfectly clear until you’re standing in someone else’s barn, looking at two blue bins and wondering which animal is Clover.
+
+We’ve added Chores, Vacation Mode and Feed Planner to BarnBuddy. You can write down the details you know by heart, print them for a farm sitter and check how much feed you’ll need before you head out of town.
+
+## Build your routine once
+
+Open Chores and pick a herd or individual animals. Add a note like “Clover wears tag 14. Use the blue bin by the gate and the scoop hanging on the nail.” Choose the time of day and set the chore for every day, certain weekdays or just once.
+
+Each day starts with a fresh checklist. You can also print a day or a week to hang in the barn. Chores and both print options are free.
+
+## Leave a copy for your farm sitter
+
+With Premium, open Vacation Mode in Chores and choose the first and last days you’ll be away. Include one herd or all of them, add an emergency contact and leave a note about anything that’s different while you’re gone. Preview the dated instructions before you print. The contact and sitter notes are just for that printout.
+
+## Will four bags last two weeks?
+
+Here’s an example. Four animals getting two pounds each, twice a day, go through 16 pounds a day. That’s 224 pounds over two weeks. If you’ve got 30 pounds in the bin, you need to buy another 194. Four 50-pound bags at $18 each cost $72 and leave six pounds to spare.
+
+That’s enough for the two weeks. One more morning feeding would take eight pounds.
+
+In Feed, open Feed Planner with Premium and enter your own amounts, feed on hand and the date you want to cover. You’ll see how much to buy and what it costs per animal each day. Link the plan to Chores and checking off a feeding will subtract that amount from inventory.
+
+## Keep your SAE journal up to date
+
+If you’re working on an FFA project with Premium, check off a chore and choose Log SAE time. Select the project and enter the minutes you spent while you still remember them.`,
+  image: "/product-previews/chores.png",
+  imageAlt: "A sample daily checklist in BarnBuddy Chores",
+  imageFit: "contain",
+  featured: true,
+  published: true,
+};
+
 const defaultSiteContent = {
   newsPosts: [
+    winterUpdate,
     {
       id: "weight-tracking",
       title: "Weight Tracking Added for All Tiers",
@@ -140,6 +179,7 @@ async function ensureSiteContentSchema() {
     );
 
     ALTER TABLE site_content
+      ADD COLUMN IF NOT EXISTS seeded_news_ids TEXT[] NOT NULL DEFAULT '{}',
       ADD COLUMN IF NOT EXISTS announcement JSONB NOT NULL DEFAULT '{}'::jsonb,
       ADD COLUMN IF NOT EXISTS maintenance JSONB NOT NULL DEFAULT '{}'::jsonb,
       ADD COLUMN IF NOT EXISTS branding JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -201,6 +241,18 @@ async function ensureSiteContentSchema() {
       JSON.stringify(defaultSiteContent.reviews),
       JSON.stringify(defaultSiteContent.carouselSlides),
     ]
+  );
+
+  // Publish once on existing sites. An editor can change or remove the story after that.
+  await pool.query(
+    `UPDATE site_content
+     SET news_posts = CASE WHEN news_posts @> $1::jsonb THEN news_posts
+                           ELSE $2::jsonb || news_posts END,
+         seeded_news_ids = array_append(seeded_news_ids, $3::text),
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = 'default' AND NOT ($3::text = ANY(seeded_news_ids))
+       AND jsonb_typeof(news_posts) = 'array'`,
+    [JSON.stringify([{ id: winterUpdate.id }]), JSON.stringify([winterUpdate]), winterUpdate.id]
   );
 }
 

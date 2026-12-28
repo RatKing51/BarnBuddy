@@ -382,7 +382,7 @@ function Journal({ details, onChanged }) {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.25fr)]">
       <form onSubmit={submit} className={`${panelClass} h-fit p-5 sm:p-6`}>
         <h3 className="text-lg font-semibold text-white">Add journal activity</h3>
-        <p className="mt-1 text-sm text-slate-400">Record the work, time, skills, and reflection—not only the result.</p>
+        <p className="mt-1 text-sm text-slate-400">Enter an activity here or log SAE time from a completed chore in <Link className="text-blue-300 underline" to="/dashboard?view=chores">Chores</Link>. Both count toward project hours.</p>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>Date<input className={fieldClass} type="date" name="activity_date" min={String(details.project.start_date).slice(0, 10)} max={details.project.end_date ? String(details.project.end_date).slice(0, 10) : undefined} value={form.activity_date} onChange={change} required /></label>
           <label className={labelClass}>Time in minutes<input className={fieldClass} type="number" name="duration_minutes" min="1" max="1440" value={form.duration_minutes} onChange={change} required placeholder="45" /></label>

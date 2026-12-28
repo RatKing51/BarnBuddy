@@ -55,6 +55,9 @@ test("record creation routes share the recommended cooldown and quotas", () => {
     "/api/healthEvents/bulk",
     "/api/reproductions",
     "/api/premium-records/inventory",
+    "/api/routines/unassigned",
+    "/api/routines/3/4/purchase",
+    "/api/routines/3/4/labor",
     "/api/births",
     "/api/ffa-projects/12/activities",
     "/api/import-assistant/import",
@@ -74,6 +77,8 @@ test("record creation routes share the recommended cooldown and quotas", () => {
 test("updates, uploads, and non-record actions do not consume creation quota", () => {
   assert.equal(getUsageLimit(requestFor("/api/animals/123", { method: "PUT" })), null);
   assert.equal(getUsageLimit(requestFor("/api/animals/123/upload")), null);
+  assert.equal(getUsageLimit(requestFor("/api/routines/3/sheet")), null);
+  assert.equal(getUsageLimit(requestFor("/api/routines/3/4/check", { method: "PUT" })), null);
   assert.equal(getUsageLimit(requestFor("/api/notifications/reminders/send")), null);
   assert.equal(getUsageLimit(requestFor("/api/import-assistant/request")), null);
 });

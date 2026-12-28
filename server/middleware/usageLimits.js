@@ -10,6 +10,7 @@ const RECORD_CREATION_PATHS = Object.freeze([
   /^\/api\/healthEvents(?:\/bulk)?\/?$/i,
   /^\/api\/reproductions\/?$/i,
   /^\/api\/premium-records\/(?:finance|feed|inventory)\/?$/i,
+  /^\/api\/routines\/[^/]+(?:\/[^/]+\/(?:purchase|labor))?\/?$/i,
   /^\/api\/births\/?$/i,
   /^\/api\/ffa-projects\/?$/i,
   /^\/api\/ffa-projects\/[^/]+\/(?:animals|activities|finances)\/?$/i,

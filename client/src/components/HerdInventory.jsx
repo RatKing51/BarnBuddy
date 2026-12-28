@@ -181,8 +181,9 @@ export default function HerdInventory({ selectedHerd, isPremium = false }) {
     if (signature === signatures.current.get(item.id)) return true;
     try {
       setSaveStatus("saving");
-      const response = await premiumRecordsAPI.updateInventoryItem(item.id, payload);
-      const saved = response.data;
+      const previousQuantity = items.find(saved => saved.id === item.id)?.quantity;
+      const response = await premiumRecordsAPI.updateInventoryItem(item.id, { ...payload, previousQuantity });
+      const saved = { ...response.data, planned: item.planned };
       signatures.current.set(saved.id, JSON.stringify(inventoryPayload(saved, selectedHerd)));
       setItems((current) => current.map((item) => item.id === saved.id ? saved : item));
       setSelectedItem(current => current === item || current === editingItem ? saved : current);
@@ -236,7 +237,7 @@ export default function HerdInventory({ selectedHerd, isPremium = false }) {
       toast.success("Inventory item deleted.");
     } catch (err) {
       console.error(err);
-      toast.error("Failed to delete inventory item.");
+      toast.error(err.response?.data?.error || "Failed to delete inventory item.");
     } finally {
       setDeleting(false);
     }
@@ -335,6 +336,7 @@ export default function HerdInventory({ selectedHerd, isPremium = false }) {
               </p>
             </div>
 
+            {selectedItem.planned && <p className="text-sm bb-work-muted">Linked to Feed planner. Completed feedings update this quantity. Rename or remove the plan in Feed.</p>}
             <section aria-label="Stock adjustment" className="bb-inventory-stock">
               <dl className="flex flex-wrap gap-5">
                 <div>
@@ -360,12 +362,12 @@ export default function HerdInventory({ selectedHerd, isPremium = false }) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className={labelClass}>
                 Item name
-                <input value={selectedItem.item_name || ""} onFocus={event => { if (event.target.value === "New item") event.target.select(); }}
+                <input disabled={selectedItem.planned} value={selectedItem.item_name || ""} onFocus={event => { if (event.target.value === "New item") event.target.select(); }}
                   onChange={event => updateDraft("item_name", event.target.value)} onBlur={saveItem} className={fieldClass} />
               </label>
               <label className={labelClass}>
                 Category
-                <select value={selectedItem.category || "Supplies"} onChange={event => updateDraft("category", event.target.value)} onBlur={saveItem} className={fieldClass}>
+                <select disabled={selectedItem.planned} value={selectedItem.category || "Supplies"} onChange={event => updateDraft("category", event.target.value)} onBlur={saveItem} className={fieldClass}>
                   {categories.map(category => <option key={category}>{category}</option>)}
                 </select>
               </label>
@@ -376,7 +378,7 @@ export default function HerdInventory({ selectedHerd, isPremium = false }) {
               </label>
               <label className={labelClass}>
                 Unit
-                <select value={unit} onChange={event => updateDraft("unit", event.target.value)} onBlur={saveItem} className={fieldClass}>
+                <select disabled={selectedItem.planned} value={unit} onChange={event => updateDraft("unit", event.target.value)} onBlur={saveItem} className={fieldClass}>
                   {units.map(itemUnit => <option key={itemUnit}>{itemUnit}</option>)}
                 </select>
               </label>
@@ -428,7 +430,7 @@ export default function HerdInventory({ selectedHerd, isPremium = false }) {
                 ))}
               </div>
             </fieldset>
-            <button type="button" onClick={deleteItem} disabled={deleting} className="bb-action mt-3 text-red-300">
+            <button type="button" onClick={deleteItem} disabled={deleting || selectedItem.planned} className="bb-action mt-3 text-red-300">
               {deleting ? "Deleting…" : "Delete item"}
             </button>
           </section>

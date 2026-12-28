@@ -5,7 +5,7 @@ import DashboardOverview from "../components/DashboardOverview";
 import AnimalDirectory from "../components/AnimalDirectory";
 import AnimalShortcuts from "../components/AnimalShortcuts";
 import HealthRecords from "../components/HealthRecords";
-import HerdFeedRecords from "../components/HerdFeedRecords";
+import RoutineWorkspace from "../components/routines/RoutineWorkspace";
 import HerdFinanceRecords from "../components/HerdFinanceRecords";
 import HerdInventory from "../components/HerdInventory";
 import PremiumRecords from "../components/PremiumRecords";
@@ -58,6 +58,7 @@ const herdViews = [
   { key: "general", label: "Farm Overview" },
   { key: "animals", label: "Animals" },
   { key: "feed", label: "Feed" },
+  { key: "chores", label: "Chores" },
   { key: "herd-finance", label: "Finances" },
   { key: "bulk-entry", label: "Bulk Entry" },
   { key: "inventory", label: "Inventory" },
@@ -1012,6 +1013,10 @@ export default function Dashboard() {
   }, [location.pathname, location.search, location.state, navigate]);
 
   const listLoading = loadingHerds || loadingAnimals;
+  const routineView = view => !listLoading && !animalsError && (
+    <RoutineWorkspace key={accountRefresh} view={view} herd={selectedHerd} animals={animals} premium={subscription.isPremium}
+      reminders={Boolean(preferences.automaticReminders)} viewPath={viewPath} />
+  );
   const profileLoading = Boolean(linkedAnimalId && !selectedAnimal);
   const shortcutsReady = !listLoading && !profileLoading;
   const canAddAnimal = Boolean(selectedHerd && shortcutsReady && !addingAnimal && !animalsError);
@@ -1292,12 +1297,16 @@ export default function Dashboard() {
                 primaryIdentifier={primaryAnimalIdentifier} profilePath={profilePath} returnTo={returnTo} loading={listLoading} error={animalsError}
                 herdPicker={herdPicker} />
             ) : isOverview ? (
-              <DashboardOverview animals={animals} loading={listLoading} error={animalsError} careState={careState}
-                attentionAnimals={attentionAnimals} urgencies={animalUrgencies} animalCare={animalCare} primaryIdentifier={primaryAnimalIdentifier}
-                profilePath={profilePath} directoryPath={directoryPath} returnTo={returnTo} />
+              <>
+                {routineView("overview")}
+                <DashboardOverview animals={animals} loading={listLoading} error={animalsError} careState={careState}
+                  attentionAnimals={attentionAnimals} urgencies={animalUrgencies} animalCare={animalCare} primaryIdentifier={primaryAnimalIdentifier}
+                  profilePath={profilePath} directoryPath={directoryPath} returnTo={returnTo} />
+              </>
             ) : (
               <section className="bb-record-panel bb-record-content">
-                {activeTab === "feed" && <HerdFeedRecords selectedHerd={selectedHerd} isPremium={subscription.isPremium} automaticReminders={Boolean(preferences.automaticReminders)} />}
+                {["feed", "chores"].includes(activeTab) && (listLoading ? <LoadingSpinner label="Loading herd…" /> :
+                  animalsError || !selectedHerd ? <p>Select a herd or reload the dashboard to try again.</p> : routineView(activeTab))}
                 {activeTab === "herd-finance" && (
                   <HerdFinanceRecords selectedHerd={selectedHerd} animals={animals} isPremium={subscription.isPremium}
                     onExportFinanceReport={handleExportHerdFinancePdf} onAnimalSaved={handleAnimalSaved} />

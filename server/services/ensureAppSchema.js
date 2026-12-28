@@ -138,6 +138,32 @@ function ensurePremiumRecordSchema() {
   `);
 }
 
+function ensureRoutineSchema() {
+  return pool.query(`
+    CREATE TABLE IF NOT EXISTS barn_routines (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      herd_id INTEGER REFERENCES herds(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('chore','feed')),
+      inventory_id INTEGER UNIQUE REFERENCES inventory_records(id) ON DELETE CASCADE,
+      details JSONB NOT NULL,
+      record_version INTEGER NOT NULL DEFAULT 1,
+      CHECK ((kind = 'feed') = (inventory_id IS NOT NULL))
+    );
+    CREATE INDEX IF NOT EXISTS barn_routines_by_herd ON barn_routines(user_id, herd_id);
+
+    CREATE TABLE IF NOT EXISTS barn_completions (
+      routine_id INTEGER NOT NULL REFERENCES barn_routines(id) ON DELETE CASCADE,
+      work_date DATE NOT NULL,
+      slot TEXT NOT NULL,
+      done BOOLEAN NOT NULL,
+      deducted NUMERIC(10,2) NOT NULL DEFAULT 0,
+      activity_id INTEGER REFERENCES ffa_project_activities(id) ON DELETE SET NULL,
+      PRIMARY KEY(routine_id, work_date, slot)
+    );
+  `);
+}
+
 function ensureReproductionSchema() {
   return pool.query(`
     CREATE TABLE IF NOT EXISTS reproductions (
@@ -259,6 +285,7 @@ async function ensureAppSchema() {
       await ensureBirthSchema();
       await ensureImportAssistantSchema();
       await ensureFfaProjectSchema();
+      await ensureRoutineSchema();
       await ensureFfaChapterSchema();
       await ensureFfaProjectSharingSchema();
       await ensureRateLimitSchema();
@@ -272,6 +299,7 @@ module.exports = {
   ensureAppSchema,
   ensureVetVisitSchema,
   ensurePremiumRecordSchema,
+  ensureRoutineSchema,
   ensureReproductionSchema,
   ensureBirthSchema,
   ensureImportAssistantSchema,

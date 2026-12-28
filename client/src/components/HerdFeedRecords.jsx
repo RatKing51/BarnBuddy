@@ -134,10 +134,12 @@ export default function HerdFeedRecords({ selectedHerd, isPremium = false, autom
     const cost = Number.parseFloat(record.cost);
     return Number.isFinite(cost) ? sum + cost : sum;
   }, 0);
-  const feedAmount = feedRecords.reduce((sum, record) => {
+  const feedAmounts = feedRecords.reduce((totals, record) => {
     const amount = Number.parseFloat(record.amount);
-    return Number.isFinite(amount) ? sum + amount : sum;
-  }, 0);
+    const unit = record.unit || "lb";
+    if (Number.isFinite(amount)) totals.set(unit, (totals.get(unit) || 0) + amount);
+    return totals;
+  }, new Map());
   const reminders = useMemo(() => {
     if (!automaticReminders) return [];
     return feedRecords
@@ -151,7 +153,7 @@ export default function HerdFeedRecords({ selectedHerd, isPremium = false, autom
       <div className="rounded-2xl border border-amber-300/30 bg-amber-400/10 p-6">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-200">Premium</p>
         <h2 className="mt-2 text-xl font-semibold text-white">Herd feed is a Premium feature</h2>
-        <p className="mt-2 text-sm text-gray-300">Upgrade to track feed purchases, feed costs, and herd-level feed reminders.</p>
+        <p className="mt-2 text-sm text-gray-300">Plan feed by animal, track purchases and stock, and add feedings to your daily chores.</p>
         <a href="/pricing" className="mt-5 inline-flex rounded-lg bg-amber-300 px-4 py-2 font-semibold text-gray-950 hover:bg-amber-200">
           View Premium
         </a>
@@ -237,7 +239,7 @@ export default function HerdFeedRecords({ selectedHerd, isPremium = false, autom
         </div>
         <div className="rounded-2xl border border-gray-700 bg-gray-900 p-5">
           <p className="text-xs uppercase tracking-[0.14em] text-gray-500">Total amount</p>
-          <p className="mt-3 text-3xl font-bold text-white">{feedAmount.toLocaleString()}</p>
+          <p className="mt-3 text-3xl font-bold text-white">{Array.from(feedAmounts, ([unit, total]) => total.toLocaleString() + " " + unit).join(" · ") || "0"}</p>
         </div>
       </section>
 
